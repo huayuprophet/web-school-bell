@@ -1,39 +1,46 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
 import type { MenuOption } from 'naive-ui'
-import { useAudioPermission } from '@/composables/useAudioPermission'
+import { useAudioStore } from '@/stores/audio'
 import { useNoticeStore } from '@/stores/notices'
+import { useScheduleStore } from '@/stores/schedule'
 
 const route = useRoute()
 const router = useRouter()
 
 const collapsed = ref(false)
 
-const { status, unlock, playBell } = useAudioPermission()
+const audioStore = useAudioStore()
 const noticeStore = useNoticeStore()
+const scheduleStore = useScheduleStore()
 const enabling = ref(false)
 
-watch(status, (value) => noticeStore.syncAudioStatus(value), { immediate: true })
+onMounted(() => {
+  void scheduleStore.initialize()
+})
+
+watch(() => audioStore.status, (value) => noticeStore.syncAudioStatus(value), { immediate: true })
+watch(() => scheduleStore.isReady, (value) => noticeStore.syncFolderStatus(value), { immediate: true })
 
 const soundLabel = computed(() => {
-  if (status.value === 'unsupported') {
+  if (audioStore.status === 'unsupported') {
     return '浏览器不支持音频'
   }
-  return status.value === 'unlocked' ? '声音已启用' : '声音未启用'
+  return audioStore.status === 'unlocked' ? '声音已启用' : '声音未启用'
 })
 
 const soundTagType = computed(() => {
-  if (status.value === 'unlocked') {
+  if (audioStore.status === 'unlocked') {
     return 'success'
   }
-  return status.value === 'unsupported' ? 'default' : 'warning'
+  return audioStore.status === 'unsupported' ? 'default' : 'warning'
 })
 
 async function handleEnableSound() {
   enabling.value = true
   try {
-    if (await unlock()) {
-      await playBell()
+    if (await audioStore.unlock()) {
+      await audioStore.playBell()
     }
   } finally {
     enabling.value = false
@@ -41,7 +48,18 @@ async function handleEnableSound() {
 }
 
 async function handleTestSound() {
-  await playBell()
+  const firstTaskBell = scheduleStore.tasks.find((task) => task.bell)?.bell
+  const bell = firstTaskBell || scheduleStore.audioFiles[0]?.path || ''
+  await scheduleStore.previewBell(bell)
+}
+
+async function handleSelectFolder() {
+  const result = await scheduleStore.selectFolder()
+  noticeStore.pushNotice({
+    type: result.ok ? 'success' : 'warning',
+    title: result.ok ? '项目文件夹已加载' : '选择项目文件夹',
+    message: result.message,
+  })
 }
 
 const activeKey = computed(() => route.path)
@@ -84,10 +102,16 @@ const menuOptions: MenuOption[] = [
         <n-text class="brand-title">学校铃声系统</n-text>
       </n-flex>
 
-      <n-space align="center" :size="16">
+      <n-space align="center" :size="12">
+        <n-tag v-if="scheduleStore.isReady" type="info" :bordered="false">
+          {{ scheduleStore.folderName }}（{{ scheduleStore.isReadOnly ? '只读' : '可读写' }}）
+        </n-tag>
+        <n-button size="small" quaternary @click="handleSelectFolder">
+          {{ scheduleStore.isReady ? '切换文件夹' : '选择文件夹' }}
+        </n-button>
         <n-tag :type="soundTagType" :bordered="false">{{ soundLabel }}</n-tag>
         <n-button
-          v-if="status === 'locked'"
+          v-if="audioStore.status === 'locked'"
           type="primary"
           size="small"
           :loading="enabling"
@@ -96,13 +120,29 @@ const menuOptions: MenuOption[] = [
           启用声音
         </n-button>
         <n-button
-          v-else-if="status === 'unlocked'"
+          v-else-if="audioStore.status === 'unlocked'"
           quaternary
           size="small"
           @click="handleTestSound"
         >
           试听铃声
         </n-button>
+        <n-popover trigger="hover" placement="bottom">
+          <template #trigger>
+            <n-button quaternary size="small">音量 {{ Math.round(audioStore.volume * 100) }}%</n-button>
+          </template>
+          <div class="volume-popover">
+            <n-text depth="3" style="font-size: 12px">响铃音量</n-text>
+            <n-slider
+              :value="audioStore.volume"
+              :min="0"
+              :max="1"
+              :step="0.05"
+              style="width: 160px"
+              @update:value="audioStore.setVolume"
+            />
+          </div>
+        </n-popover>
         <n-avatar round size="small">管</n-avatar>
       </n-space>
     </n-layout-header>
@@ -132,7 +172,15 @@ const menuOptions: MenuOption[] = [
 
       <n-layout-content class="app-main" content-style="overflow: hidden;">
         <n-scrollbar content-style="padding: 24px;">
-          <router-view />
+          <n-message-provider>
+            <n-dialog-provider>
+              <n-notification-provider>
+                <n-loading-bar-provider>
+                  <router-view />
+                </n-loading-bar-provider>
+              </n-notification-provider>
+            </n-dialog-provider>
+          </n-message-provider>
         </n-scrollbar>
       </n-layout-content>
     </n-layout>
@@ -189,5 +237,12 @@ body {
   height: 100%;
   min-width: 0;
   background: #f5f7fa;
+}
+
+.volume-popover {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 </style>
