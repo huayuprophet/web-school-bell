@@ -374,18 +374,47 @@ export const useScheduleStore = defineStore('schedule', () => {
       : { ok: false, message: '请先启用声音后再试听，或检查音频格式是否受支持' }
   }
 
+  async function executeTask(source: { id: string; name: string; bell: string }): Promise<ActionResult> {
+    const task = tasks.value.find((item) => item.id === source.id) ?? source
+    const entry = resolveBell(task.bell)
+    if (task.bell && !entry) {
+      return { ok: false, message: `找不到铃声文件：${task.bell}` }
+    }
+    const ok = await audioStore.playTask(
+      { id: task.id, name: task.name, bell: task.bell },
+      entry?.file,
+    )
+    if (!ok) {
+      return { ok: false, message: '请先启用声音后再执行任务，或检查铃声文件格式是否受支持' }
+    }
+    const now = new Date()
+    playLogs.value = [
+      {
+        id: createTaskId(),
+        taskId: task.id,
+        taskName: task.name,
+        bell: task.bell,
+        date: formatDate(now),
+        time: formatClock(now),
+        status: 'played' as const,
+      },
+      ...playLogs.value,
+    ].slice(0, 100)
+    return { ok: true, message: `正在执行任务「${task.name}」` }
+  }
+
   async function triggerTask(task: BellTask, date: string, clock: string) {
     const entry = resolveBell(task.bell)
     let ok = false
     let message: string | undefined
 
-    if (entry) {
-      ok = await audioStore.playBell(entry.file)
-      if (!ok) message = '浏览器尚未启用声音，请点击右上角“启用声音”后重试'
-    } else if (task.bell) {
+    if (task.bell && !entry) {
       message = `找不到铃声文件：${task.bell}`
     } else {
-      ok = await audioStore.playBell()
+      ok = await audioStore.playTask(
+        { id: task.id, name: task.name, bell: task.bell },
+        entry?.file,
+      )
       if (!ok) message = '浏览器尚未启用声音，请点击右上角“启用声音”后重试'
     }
 
@@ -496,6 +525,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     setTaskEnabled,
     uploadAudioFile,
     previewBell,
+    executeTask,
     initialize,
   }
 }, {
