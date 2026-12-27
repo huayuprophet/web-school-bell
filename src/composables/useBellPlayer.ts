@@ -19,7 +19,6 @@ export function useBellPlayer(options: { silent?: boolean } = {}) {
   const message = options.silent ? null : useMessage()
 
   const status = computed(() => audioStore.status)
-  const volume = computed(() => audioStore.volume)
   const playbackState = computed(() => audioStore.playbackState)
   const currentTask = computed(() => audioStore.currentTask)
   const displayTask = computed(() => audioStore.displayTask)
@@ -46,15 +45,15 @@ export function useBellPlayer(options: { silent?: boolean } = {}) {
     return ok
   }
 
-  /** 试听指定的铃声文件（留空播放默认提示音）。 */
-  function preview(bellPath: string): Promise<ActionResult> {
-    return scheduleStore.previewBell(bellPath).then((result) => notify(result))
+  /** 试听指定的铃声文件（留空播放默认提示音），可指定试听音量。 */
+  function preview(bellPath: string, volume?: number): Promise<ActionResult> {
+    return scheduleStore.previewBell(bellPath, volume).then((result) => notify(result))
   }
 
   /** 试听当前项目的代表性铃声（首个任务铃声 / 首个音频文件 / 默认提示音）。 */
   function testSound(): Promise<ActionResult> {
-    const firstTaskBell = scheduleStore.tasks.find((task) => task.bell)?.bell
-    return preview(firstTaskBell || scheduleStore.audioFiles[0]?.path || '')
+    const firstTask = scheduleStore.tasks.find((task) => task.bell)
+    return preview(firstTask?.bell || scheduleStore.audioFiles[0]?.path || '', firstTask?.volume)
   }
 
   /** 手动立即执行一个任务，并写入播放记录。 */
@@ -78,13 +77,8 @@ export function useBellPlayer(options: { silent?: boolean } = {}) {
     return audioStore.stop()
   }
 
-  function setVolume(value: number) {
-    audioStore.setVolume(value)
-  }
-
   return reactive({
     status,
-    volume,
     playbackState,
     currentTask,
     displayTask,
@@ -98,6 +92,5 @@ export function useBellPlayer(options: { silent?: boolean } = {}) {
     pause,
     resume,
     stop,
-    setVolume,
   })
 }
