@@ -16,6 +16,8 @@ export interface BellTask {
   /** 1=周一 ... 7=周日；为空表示单次播放（不重复） */
   weekdays: number[]
   enabled: boolean
+  /** 播放音量 0~1，默认 1 */
+  volume: number
   /** 单次任务最近一次播放日期 YYYY-MM-DD */
   lastPlayedDate?: string
 }
