@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="通用打铃系统 Logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8f8ee"/>
+      <stop offset="1" stop-color="#cdeed9"/>
+    </linearGradient>
+    <linearGradient id="bell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#36ad6a"/>
+      <stop offset="1" stop-color="#18a058"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="url(#bg)"/>
+  <g transform="rotate(-22 32 32)">
+    <circle cx="32" cy="17" r="3.4" fill="#18a058"/>
+    <path d="M32 19 C22.5 19 17 26.5 17 37.5 C17 42 14.5 44.5 12.5 46.5 C11.6 47.4 12.2 49 13.5 49 L50.5 49 C51.8 49 52.4 47.4 51.5 46.5 C49.5 44.5 47 42 47 37.5 C47 26.5 41.5 19 32 19 Z" fill="url(#bell)"/>
+    <path d="M25 24 C21 27.5 19.5 32 19.5 37.5" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2.4" stroke-linecap="round"/>
+    <rect x="11" y="48.5" width="42" height="4.5" rx="2.25" fill="#128049"/>
+    <circle cx="32" cy="56.5" r="4" fill="#18a058"/>
+  </g>
+</svg>
