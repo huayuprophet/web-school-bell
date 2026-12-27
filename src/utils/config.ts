@@ -82,6 +82,23 @@ function normalizeWeekdays(value: unknown): number[] {
   return []
 }
 
+/** 将配置中的音量统一归一化到 0~1；支持 0~1 小数或 0~100 百分比（含 "80%" 字符串），缺省为 1。 */
+export function normalizeVolume(value: unknown): number {
+  let num: number
+  if (typeof value === 'number') {
+    num = value
+  } else if (typeof value === 'string') {
+    const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*%?$/)
+    if (!match) return 1
+    num = Number(match[1])
+  } else {
+    return 1
+  }
+  if (!Number.isFinite(num)) return 1
+  const ratio = num > 1 ? num / 100 : num
+  return Math.min(1, Math.max(0, Math.round(ratio * 100) / 100))
+}
+
 function firstString(record: Record<string, unknown>, keys: string[]): string {
   for (const key of keys) {
     const value = record[key]
@@ -130,6 +147,7 @@ export function parseConfig(raw: unknown): BellTask[] {
           ? record.active
           : true
     const lastPlayedDate = firstString(record, ['lastPlayedDate', 'lastPlayed'])
+    const volume = normalizeVolume(record.volume)
 
     tasks.push({
       id: firstString(record, ['id']) || createTaskId(),
@@ -138,6 +156,7 @@ export function parseConfig(raw: unknown): BellTask[] {
       bell,
       weekdays,
       enabled,
+      volume,
       ...(lastPlayedDate ? { lastPlayedDate } : {}),
     })
   }
@@ -155,6 +174,7 @@ export function serializeConfig(tasks: BellTask[]): string {
       bell: task.bell,
       weekdays: [...task.weekdays].sort((a, b) => a - b),
       enabled: task.enabled,
+      volume: normalizeVolume(task.volume),
       ...(task.lastPlayedDate ? { lastPlayedDate: task.lastPlayedDate } : {}),
     })),
   }
