@@ -23,7 +23,7 @@ const STATUS_CHECK_INTERVAL = 3000
 
 export const useAudioStore = defineStore('audio', () => {
   const status = ref<AudioPermissionStatus>(AudioContextClass ? 'locked' : 'unsupported')
-  const volume = ref(1)
+  const playbackVolume = ref(1)
   const playbackState = ref<PlaybackState>('idle')
   const currentTask = ref<PlaybackTask | null>(null)
   const lastTask = ref<PlaybackTask | null>(null)
@@ -48,7 +48,7 @@ export const useAudioStore = defineStore('audio', () => {
       outputGain = context.createGain()
       outputGain.connect(context.destination)
     }
-    outputGain.gain.value = volume.value
+    outputGain.gain.value = playbackVolume.value
     return outputGain
   }
 
@@ -65,7 +65,7 @@ export const useAudioStore = defineStore('audio', () => {
 
   function applyVolume() {
     if (audioContext && outputGain) {
-      outputGain.gain.value = volume.value
+      outputGain.gain.value = playbackVolume.value
     }
   }
 
@@ -183,7 +183,8 @@ export const useAudioStore = defineStore('audio', () => {
     }
   }
 
-  async function playBell(audioFile?: File): Promise<boolean> {
+  async function playBell(audioFile?: File, volume = 1): Promise<boolean> {
+    setVolume(volume)
     if (audioFile) {
       return playAudioFile(audioFile)
     }
@@ -214,8 +215,12 @@ export const useAudioStore = defineStore('audio', () => {
     return true
   }
 
-  async function playTask(task: Omit<PlaybackTask, 'startedAt'>, audioFile?: File): Promise<boolean> {
-    const ok = await playBell(audioFile)
+  async function playTask(
+    task: Omit<PlaybackTask, 'startedAt'>,
+    audioFile?: File,
+    volume = 1,
+  ): Promise<boolean> {
+    const ok = await playBell(audioFile, volume)
     if (!ok) return false
     const entry: PlaybackTask = { ...task, startedAt: new Date().toISOString() }
     currentTask.value = entry
@@ -259,8 +264,9 @@ export const useAudioStore = defineStore('audio', () => {
     return true
   }
 
+  /** 设置当前播放音量（用于单次播放及播放中实时调整，不持久化） */
   function setVolume(value: number) {
-    volume.value = Math.min(1, Math.max(0, value))
+    playbackVolume.value = Math.min(1, Math.max(0, value))
     applyVolume()
   }
 
@@ -268,7 +274,7 @@ export const useAudioStore = defineStore('audio', () => {
 
   return {
     status: readonly(status),
-    volume,
+    playbackVolume: readonly(playbackVolume),
     playbackState,
     currentTask,
     lastTask,
@@ -288,6 +294,6 @@ export const useAudioStore = defineStore('audio', () => {
 }, {
   persist: {
     key: 'web-school-bell:audio',
-    pick: ['volume', 'lastTask'],
+    pick: ['lastTask'],
   },
 })
