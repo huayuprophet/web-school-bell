@@ -12,6 +12,7 @@ import {
   useMessage,
 } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
+import { useBellPlayer } from '@/composables/useBellPlayer'
 import { useScheduleStore } from '@/stores/schedule'
 import type { TaskInput } from '@/stores/schedule'
 import { WEEKDAYS } from '@/types/bell'
@@ -19,6 +20,7 @@ import type { BellTask } from '@/types/bell'
 import { formatWeekdays } from '@/utils/config'
 
 const scheduleStore = useScheduleStore()
+const player = useBellPlayer()
 const message = useMessage()
 const dialog = useDialog()
 
@@ -70,7 +72,7 @@ const columns: DataTableColumns<BellTask> = [
       if (!row.bell) {
         return h(NTag, { size: 'small', bordered: false }, { default: () => '默认提示音' })
       }
-      const entry = scheduleStore.resolveBell(row.bell)
+      const entry = player.resolveBell(row.bell)
       const label = entry?.name ?? row.bell.split('/').pop() ?? row.bell
       return h(
         NTooltip,
@@ -145,9 +147,14 @@ const columns: DataTableColumns<BellTask> = [
   {
     title: '操作',
     key: 'actions',
-    width: 150,
+    width: 200,
     render: (row) =>
       h('div', { class: 'row-actions' }, [
+        h(
+          NButton,
+          { size: 'tiny', quaternary: true, type: 'primary', onClick: () => void handleExecute(row) },
+          { default: () => '执行' },
+        ),
         h(
           NButton,
           { size: 'tiny', quaternary: true, onClick: () => void handlePreview(row.bell) },
@@ -232,11 +239,14 @@ async function handleDelete(task: BellTask) {
 async function handlePreview(bell: string) {
   previewing.value = true
   try {
-    const result = await scheduleStore.previewBell(bell)
-    message[result.ok ? 'success' : 'warning'](result.message)
+    await player.preview(bell)
   } finally {
     previewing.value = false
   }
+}
+
+async function handleExecute(task: BellTask) {
+  await player.execute(task)
 }
 
 async function handleSaveConfig() {
@@ -347,7 +357,7 @@ async function handleSaveConfigAfterClear() {
         :single-line="false"
         :row-key="(row: BellTask) => row.id"
         :pagination="{ pageSize: 20, showSizePicker: true, pageSizes: [10, 20, 50] }"
-        :scroll-x="800"
+        :scroll-x="860"
       >
         <template #empty>
           <n-empty description="暂无播放任务，点击右上角「添加任务」创建">
