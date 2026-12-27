@@ -23,7 +23,8 @@ const configSample = `{
       "time": "08:00",
       "bell": "bells/class-begin.mp3",
       "weekdays": [1, 2, 3, 4, 5],
-      "enabled": true
+      "enabled": true,
+      "volume": 0.8
     }
   ]
 }`
@@ -119,6 +120,7 @@ async function handleDisconnect() {
           <li><code>bell</code>：响铃文件相对于项目文件夹的路径；留空则使用默认提示音</li>
           <li><code>weekdays</code>：重复播放的星期，<code>1</code>=周一 … <code>7</code>=周日；为空数组表示只播放一次</li>
           <li><code>enabled</code>：是否启用该任务</li>
+          <li><code>volume</code>：该任务的播放音量，<code>0</code>~<code>1</code>（也支持 <code>0</code>~<code>100</code> 百分比）；缺省为 <code>1</code></li>
         </n-ul>
       </n-flex>
     </n-card>
