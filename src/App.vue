@@ -128,22 +128,6 @@ const menuOptions: MenuOption[] = [
                 >
                   试听铃声
                 </n-button>
-                <n-popover trigger="hover" placement="bottom">
-                  <template #trigger>
-                    <n-button quaternary size="small">音量 {{ Math.round(player.volume * 100) }}%</n-button>
-                  </template>
-                  <div class="volume-popover">
-                    <n-text depth="3" style="font-size: 12px">响铃音量</n-text>
-                    <n-slider
-                      :value="player.volume"
-                      :min="0"
-                      :max="1"
-                      :step="0.05"
-                      style="width: 160px"
-                      @update:value="player.setVolume"
-                    />
-                  </div>
-                </n-popover>
                 <n-avatar round size="small">管</n-avatar>
                 </n-space>
               </div>
@@ -262,12 +246,5 @@ body {
   height: 100%;
   min-width: 0;
   background: #f5f7fa;
-}
-
-.volume-popover {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
 }
 </style>
