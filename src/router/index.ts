@@ -3,6 +3,7 @@ import HomeView from '@/views/HomeView.vue'
 import TasksView from '@/views/TasksView.vue'
 import BellsView from '@/views/BellsView.vue'
 import SettingsView from '@/views/SettingsView.vue'
+import AboutView from '@/views/AboutView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -26,6 +27,11 @@ const router = createRouter({
       path: '/settings',
       name: 'settings',
       component: SettingsView,
+    },
+    {
+      path: '/about',
+      name: 'about',
+      component: AboutView,
     },
     {
       path: '/:pathMatch(.*)*',
