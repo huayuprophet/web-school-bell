@@ -1,0 +1,171 @@
+import type { BellTask, ProjectConfig } from '@/types/bell'
+
+export const AUDIO_EXTENSIONS = [
+  'mp3',
+  'wav',
+  'ogg',
+  'm4a',
+  'aac',
+  'flac',
+  'webm',
+  'opus',
+] as const
+
+export const CONFIG_FILENAMES = [
+  'config.json',
+  'tasks.json',
+  'schedule.json',
+  'bell-tasks.json',
+  'settings.json',
+] as const
+
+export const DEFAULT_CONFIG_FILENAME = 'config.json'
+export const CONFIG_VERSION = 1
+
+export function isAudioFile(name: string): boolean {
+  const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  return (AUDIO_EXTENSIONS as readonly string[]).includes(ext)
+}
+
+export function isConfigFile(name: string): boolean {
+  return (CONFIG_FILENAMES as readonly string[]).includes(name.toLowerCase())
+}
+
+export function configPriority(name: string): number {
+  const index = CONFIG_FILENAMES.findIndex((item) => item === name.toLowerCase())
+  return index === -1 ? Number.MAX_SAFE_INTEGER : index
+}
+
+export function normalizePath(path: string): string {
+  return path.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '')
+}
+
+export function formatTime(value: string): string {
+  const match = value.trim().match(/^(\d{1,2}):(\d{1,2})(?::\d{1,2})?$/)
+  if (!match) return ''
+  const hour = Number(match[1])
+  const minute = Number(match[2])
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return ''
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+}
+
+export function createTaskId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID()
+  }
+  return `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function normalizeWeekdays(value: unknown): number[] {
+  if (Array.isArray(value)) {
+    if (value.length === 7 && value.every((item) => typeof item === 'boolean')) {
+      return value.flatMap((checked, index) => (checked ? [index + 1] : []))
+    }
+    return Array.from(
+      new Set(
+        value
+          .map((item) => Number(item))
+          .filter((day) => Number.isInteger(day) && day >= 1 && day <= 7),
+      ),
+    ).sort((a, b) => a - b)
+  }
+  if (typeof value === 'string') {
+    return Array.from(
+      new Set(
+        value
+          .split(/[,\s]+/)
+          .map((item) => Number(item))
+          .filter((day) => Number.isInteger(day) && day >= 1 && day <= 7),
+      ),
+    ).sort((a, b) => a - b)
+  }
+  return []
+}
+
+function firstString(record: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim()
+    }
+  }
+  return ''
+}
+
+export function parseConfig(raw: unknown): BellTask[] {
+  const source = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object'
+      ? (raw as Record<string, unknown>).tasks ??
+        (raw as Record<string, unknown>).schedules ??
+        (raw as Record<string, unknown>).items
+      : null
+
+  if (!Array.isArray(source)) {
+    return []
+  }
+
+  const tasks: BellTask[] = []
+  for (const item of source) {
+    if (!item || typeof item !== 'object') continue
+    const record = item as Record<string, unknown>
+    const rawTime = firstString(record, ['time', 'at', 'start', 'startTime'])
+    const time = formatTime(
+      rawTime ||
+        (typeof record.time === 'number' || typeof record.at === 'number'
+          ? String(record.time ?? record.at)
+          : ''),
+    )
+    const name = firstString(record, ['name', 'title', 'label']) || '未命名任务'
+    const bell = normalizePath(
+      firstString(record, ['bell', 'bellFile', 'ringtone', 'file', 'audio', 'sound']),
+    )
+    const weekdays = normalizeWeekdays(
+      record.weekdays ?? record.repeatDays ?? record.days ?? record.repeat ?? record.weekday,
+    )
+    const enabled =
+      typeof record.enabled === 'boolean'
+        ? record.enabled
+        : typeof record.active === 'boolean'
+          ? record.active
+          : true
+    const lastPlayedDate = firstString(record, ['lastPlayedDate', 'lastPlayed'])
+
+    tasks.push({
+      id: firstString(record, ['id']) || createTaskId(),
+      name,
+      time,
+      bell,
+      weekdays,
+      enabled,
+      ...(lastPlayedDate ? { lastPlayedDate } : {}),
+    })
+  }
+
+  return tasks
+}
+
+export function serializeConfig(tasks: BellTask[]): string {
+  const config: ProjectConfig = {
+    version: CONFIG_VERSION,
+    tasks: tasks.map((task) => ({
+      id: task.id,
+      name: task.name,
+      time: task.time,
+      bell: task.bell,
+      weekdays: [...task.weekdays].sort((a, b) => a - b),
+      enabled: task.enabled,
+      ...(task.lastPlayedDate ? { lastPlayedDate: task.lastPlayedDate } : {}),
+    })),
+  }
+  return `${JSON.stringify(config, null, 2)}\n`
+}
+
+export function formatWeekdays(weekdays: number[]): string {
+  if (weekdays.length === 0) return '单次播放'
+  if (weekdays.length === 7) return '每天'
+  return [...weekdays]
+    .sort((a, b) => a - b)
+    .map((day) => `周${['一', '二', '三', '四', '五', '六', '日'][day - 1]}`)
+    .join('、')
+}

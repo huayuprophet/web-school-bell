@@ -1,0 +1,53 @@
+export const WEEKDAYS = [
+  { value: 1, label: '周一', short: '一' },
+  { value: 2, label: '周二', short: '二' },
+  { value: 3, label: '周三', short: '三' },
+  { value: 4, label: '周四', short: '四' },
+  { value: 5, label: '周五', short: '五' },
+  { value: 6, label: '周六', short: '六' },
+  { value: 7, label: '周日', short: '日' },
+] as const
+
+export interface BellTask {
+  id: string
+  name: string
+  time: string
+  bell: string
+  /** 1=周一 ... 7=周日；为空表示单次播放（不重复） */
+  weekdays: number[]
+  enabled: boolean
+  /** 单次任务最近一次播放日期 YYYY-MM-DD */
+  lastPlayedDate?: string
+}
+
+export interface ProjectConfig {
+  version: number
+  tasks: BellTask[]
+}
+
+export interface AudioFileEntry {
+  /** 相对于项目文件夹的路径，使用 / 分隔 */
+  path: string
+  name: string
+  size: number
+  file: File
+}
+
+export interface ConfigFileEntry {
+  path: string
+  name: string
+  file: File
+}
+
+export type FolderAccessMode = 'readwrite' | 'readonly' | 'none'
+
+export interface PlayLog {
+  id: string
+  taskId: string
+  taskName: string
+  bell: string
+  date: string
+  time: string
+  status: 'played' | 'failed'
+  message?: string
+}
