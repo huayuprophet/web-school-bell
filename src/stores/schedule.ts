@@ -14,6 +14,7 @@ import {
   createTaskId,
   formatTime,
   normalizePath,
+  normalizeVolume,
   parseConfig,
   serializeConfig,
 } from '@/utils/config'
@@ -39,6 +40,7 @@ export interface TaskInput {
   bell: string
   weekdays: number[]
   enabled: boolean
+  volume: number
 }
 
 export interface ActionResult {
@@ -301,6 +303,7 @@ export const useScheduleStore = defineStore('schedule', () => {
         bell: input.bell,
         weekdays: [...input.weekdays].sort((a, b) => a - b),
         enabled: input.enabled,
+        volume: normalizeVolume(input.volume),
       },
     ]
     return saveConfig()
@@ -321,6 +324,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       bell: input.bell,
       weekdays: [...input.weekdays].sort((a, b) => a - b),
       enabled: input.enabled,
+      volume: normalizeVolume(input.volume),
     }
     tasks.value = tasks.value.map((task) => (task.id === id ? updated : task))
     return saveConfig()
@@ -335,6 +339,18 @@ export const useScheduleStore = defineStore('schedule', () => {
   async function setTaskEnabled(id: string, enabled: boolean): Promise<ActionResult> {
     if (!isReady.value) return { ok: false, message: '请先选择项目文件夹' }
     tasks.value = tasks.value.map((task) => (task.id === id ? { ...task, enabled } : task))
+    return saveConfig()
+  }
+
+  async function setTaskVolume(id: string, volume: number): Promise<ActionResult> {
+    if (!isReady.value) return { ok: false, message: '请先选择项目文件夹' }
+    const normalized = normalizeVolume(volume)
+    tasks.value = tasks.value.map((task) =>
+      task.id === id ? { ...task, volume: normalized } : task,
+    )
+    if (audioStore.currentTask?.id === id) {
+      audioStore.setVolume(normalized)
+    }
     return saveConfig()
   }
 
@@ -357,24 +373,27 @@ export const useScheduleStore = defineStore('schedule', () => {
     }
   }
 
-  async function previewBell(bellPath: string): Promise<ActionResult> {
+  async function previewBell(bellPath: string, volume = 1): Promise<ActionResult> {
+    const gain = normalizeVolume(volume)
     const entry = resolveBell(bellPath)
     if (!entry) {
       if (!bellPath) {
-        const ok = await audioStore.playBell()
+        const ok = await audioStore.playBell(undefined, gain)
         return ok
           ? { ok: true, message: '已播放默认提示音' }
           : { ok: false, message: '请先启用声音后再试听' }
       }
       return { ok: false, message: `找不到铃声文件：${bellPath}` }
     }
-    const ok = await audioStore.playBell(entry.file)
+    const ok = await audioStore.playBell(entry.file, gain)
     return ok
       ? { ok: true, message: `正在试听 ${entry.name}` }
       : { ok: false, message: '请先启用声音后再试听，或检查音频格式是否受支持' }
   }
 
-  async function executeTask(source: { id: string; name: string; bell: string }): Promise<ActionResult> {
+  async function executeTask(
+    source: { id: string; name: string; bell: string; volume?: number },
+  ): Promise<ActionResult> {
     const task = tasks.value.find((item) => item.id === source.id) ?? source
     const entry = resolveBell(task.bell)
     if (task.bell && !entry) {
@@ -383,6 +402,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     const ok = await audioStore.playTask(
       { id: task.id, name: task.name, bell: task.bell },
       entry?.file,
+      normalizeVolume(task.volume),
     )
     if (!ok) {
       return { ok: false, message: '请先启用声音后再执行任务，或检查铃声文件格式是否受支持' }
@@ -414,6 +434,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       ok = await audioStore.playTask(
         { id: task.id, name: task.name, bell: task.bell },
         entry?.file,
+        normalizeVolume(task.volume),
       )
       if (!ok) message = '浏览器尚未启用声音，请点击右上角“启用声音”后重试'
     }
@@ -523,6 +544,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     updateTask,
     removeTask,
     setTaskEnabled,
+    setTaskVolume,
     uploadAudioFile,
     previewBell,
     executeTask,
