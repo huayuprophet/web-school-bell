@@ -55,5 +55,6 @@ declare module 'vue' {
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     RunningTaskBar: typeof import('./components/RunningTaskBar.vue')['default']
+    TaskVolumeControl: typeof import('./components/TaskVolumeControl.vue')['default']
   }
 }
