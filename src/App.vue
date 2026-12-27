@@ -81,6 +81,10 @@ const menuOptions: MenuOption[] = [
     label: '系统设置',
     key: '/settings',
   },
+  {
+    label: '关于',
+    key: '/about',
+  },
 ]
 </script>
 
@@ -93,14 +97,8 @@ const menuOptions: MenuOption[] = [
             <n-layout-header bordered class="app-header">
               <div class="header-top">
                 <n-flex align="center" :size="12" class="brand-area">
-                  <n-avatar
-                    :size="28"
-                    :style="{
-                      borderRadius: '8px',
-                      background: 'linear-gradient(135deg, #18a058, #36ad6a)',
-                    }"
-                  />
-                  <n-text class="brand-title">学校铃声系统</n-text>
+                  <img class="brand-logo" src="/logo.svg" alt="通用打铃系统 Logo" />
+                  <n-text class="brand-title">通用打铃系统</n-text>
                 </n-flex>
 
                 <n-space align="center" :size="12" class="header-actions">
@@ -223,6 +221,13 @@ body {
 
 .header-actions {
   flex: none;
+}
+
+.brand-logo {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 8px;
 }
 
 .brand-title {
