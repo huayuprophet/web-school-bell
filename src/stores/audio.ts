@@ -1,7 +1,15 @@
 import { defineStore } from 'pinia'
-import { readonly, ref } from 'vue'
+import { computed, readonly, ref } from 'vue'
 
 export type AudioPermissionStatus = 'unsupported' | 'locked' | 'unlocked'
+export type PlaybackState = 'idle' | 'playing' | 'paused'
+
+export interface PlaybackTask {
+  id: string
+  name: string
+  bell: string
+  startedAt: string
+}
 
 type AudioContextConstructor = typeof AudioContext
 
@@ -16,12 +24,24 @@ const STATUS_CHECK_INTERVAL = 3000
 export const useAudioStore = defineStore('audio', () => {
   const status = ref<AudioPermissionStatus>(AudioContextClass ? 'locked' : 'unsupported')
   const volume = ref(1)
+  const playbackState = ref<PlaybackState>('idle')
+  const currentTask = ref<PlaybackTask | null>(null)
+  const lastTask = ref<PlaybackTask | null>(null)
 
   let audioContext: AudioContext | null = null
   let pendingUnlock: Promise<boolean> | null = null
   let statusTimer: ReturnType<typeof setInterval> | null = null
-  let activeSource: AudioBufferSourceNode | null = null
+  let activeSource: AudioScheduledSourceNode | null = null
   let outputGain: GainNode | null = null
+
+  const displayTask = computed(() => currentTask.value ?? lastTask.value)
+  const isPlaying = computed(() => playbackState.value === 'playing')
+  const isPaused = computed(() => playbackState.value === 'paused')
+
+  function finishPlayback() {
+    playbackState.value = 'idle'
+    currentTask.value = null
+  }
 
   function getOutputGain(context: AudioContext): GainNode {
     if (!outputGain || outputGain.context !== context) {
@@ -126,6 +146,19 @@ export const useAudioStore = defineStore('audio', () => {
       activeSource.disconnect()
       activeSource = null
     }
+    finishPlayback()
+  }
+
+  function startSource(source: AudioScheduledSourceNode) {
+    stopCurrent()
+    activeSource = source
+    source.onended = () => {
+      if (activeSource === source) {
+        activeSource = null
+        finishPlayback()
+      }
+    }
+    source.start()
   }
 
   async function playAudioFile(file: File): Promise<boolean> {
@@ -140,15 +173,10 @@ export const useAudioStore = defineStore('audio', () => {
 
     try {
       const buffer = await context.decodeAudioData(await file.arrayBuffer())
-      stopCurrent()
       const source = context.createBufferSource()
       source.buffer = buffer
       source.connect(getOutputGain(context))
-      activeSource = source
-      source.onended = () => {
-        if (activeSource === source) activeSource = null
-      }
-      source.start(0)
+      startSource(source)
       return true
     } catch {
       return false
@@ -168,7 +196,6 @@ export const useAudioStore = defineStore('audio', () => {
       return false
     }
 
-    stopCurrent()
     const now = context.currentTime
     const oscillator = context.createOscillator()
     const gain = context.createGain()
@@ -182,8 +209,53 @@ export const useAudioStore = defineStore('audio', () => {
 
     oscillator.connect(gain)
     gain.connect(getOutputGain(context))
-    oscillator.start(now)
+    startSource(oscillator)
     oscillator.stop(now + 1.5)
+    return true
+  }
+
+  async function playTask(task: Omit<PlaybackTask, 'startedAt'>, audioFile?: File): Promise<boolean> {
+    const ok = await playBell(audioFile)
+    if (!ok) return false
+    const entry: PlaybackTask = { ...task, startedAt: new Date().toISOString() }
+    currentTask.value = entry
+    lastTask.value = entry
+    playbackState.value = 'playing'
+    return true
+  }
+
+  async function pause(): Promise<boolean> {
+    if (playbackState.value !== 'playing') return false
+    const context = audioContext
+    if (!context || context.state !== 'running') return false
+    try {
+      await context.suspend()
+      playbackState.value = 'paused'
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async function resume(): Promise<boolean> {
+    if (playbackState.value !== 'paused') return false
+    const context = audioContext
+    if (!context) return false
+    try {
+      await context.resume()
+      playbackState.value = 'playing'
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async function stop(): Promise<boolean> {
+    stopCurrent()
+    if (audioContext?.state === 'suspended') {
+      await audioContext.resume().catch(() => undefined)
+    }
+    finishPlayback()
     return true
   }
 
@@ -197,15 +269,25 @@ export const useAudioStore = defineStore('audio', () => {
   return {
     status: readonly(status),
     volume,
+    playbackState,
+    currentTask,
+    lastTask,
+    displayTask,
+    isPlaying,
+    isPaused,
     unlock,
     playBell,
     playAudioFile,
+    playTask,
+    pause,
+    resume,
+    stop,
     stopCurrent,
     setVolume,
   }
 }, {
   persist: {
     key: 'web-school-bell:audio',
-    pick: ['volume'],
+    pick: ['volume', 'lastTask'],
   },
 })
