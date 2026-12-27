@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useMessage } from 'naive-ui'
+import { useBellPlayer } from '@/composables/useBellPlayer'
 import { useScheduleStore } from '@/stores/schedule'
 import { formatWeekdays } from '@/utils/config'
 
 const scheduleStore = useScheduleStore()
+const player = useBellPlayer()
 const message = useMessage()
 
 const clockText = computed(() => scheduleStore.currentNow.toLocaleTimeString('zh-CN', { hour12: false }))
@@ -100,7 +102,7 @@ async function handleSelectFolder() {
               <n-text class="schedule-time">{{ item.time }}</n-text>
               <n-text strong>{{ item.name }}</n-text>
               <n-text depth="3" style="font-size: 12px">
-                {{ scheduleStore.resolveBell(item.bell)?.name || (item.bell ? '铃声缺失' : '默认提示音') }}
+                {{ player.resolveBell(item.bell)?.name || (item.bell ? '铃声缺失' : '默认提示音') }}
               </n-text>
             </n-flex>
             <n-flex align="center" :size="12">
