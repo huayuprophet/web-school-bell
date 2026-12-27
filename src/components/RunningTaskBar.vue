@@ -1,0 +1,148 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useMessage } from 'naive-ui'
+import { useAudioStore } from '@/stores/audio'
+import { useScheduleStore } from '@/stores/schedule'
+
+const audioStore = useAudioStore()
+const scheduleStore = useScheduleStore()
+const message = useMessage()
+
+const task = computed(() => audioStore.displayTask)
+const statusLabel = computed(() => {
+  if (!task.value) return '暂无任务'
+  if (audioStore.isPlaying) return '正在运行'
+  if (audioStore.isPaused) return '已暂停'
+  return '上次运行'
+})
+const statusType = computed(() => {
+  if (audioStore.isPlaying) return 'success'
+  if (audioStore.isPaused) return 'warning'
+  return 'default'
+})
+const startedText = computed(() => {
+  if (!task.value?.startedAt) return ''
+  const date = new Date(task.value.startedAt)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+})
+const bellName = computed(() => task.value?.bell.split('/').pop() ?? '默认提示音')
+
+async function handlePause() {
+  if (!(await audioStore.pause())) {
+    message.warning('暂停失败，请确认声音已启用')
+  }
+}
+
+async function handleResume() {
+  if (!(await audioStore.resume())) {
+    message.warning('继续播放失败')
+  }
+}
+
+async function handleStop() {
+  await audioStore.stop()
+}
+
+async function handleExecute() {
+  const current = audioStore.displayTask
+  if (!current) return
+  const result = await scheduleStore.executeTask(current)
+  message[result.ok ? 'success' : 'warning'](result.message)
+}
+</script>
+
+<template>
+  <div class="running-task-bar">
+    <div class="running-task-info">
+      <span class="status-dot" :class="`status-${statusType}`" />
+      <n-tag :type="statusType" size="small" :bordered="false">{{ statusLabel }}</n-tag>
+      <n-text class="task-name" :strong="Boolean(task)">
+        {{ task ? task.name : '尚无运行记录' }}
+      </n-text>
+      <n-text v-if="task" depth="3" class="task-meta">
+        {{ startedText }} · {{ bellName }}
+      </n-text>
+    </div>
+
+    <n-button-group size="small">
+      <n-tooltip trigger="hover">
+        <template #trigger>
+          <n-button :disabled="!audioStore.isPlaying" @click="handlePause">暂停</n-button>
+        </template>
+        暂停当前铃声
+      </n-tooltip>
+      <n-tooltip trigger="hover">
+        <template #trigger>
+          <n-button :disabled="!audioStore.isPaused" @click="handleResume">继续</n-button>
+        </template>
+        继续播放
+      </n-tooltip>
+      <n-tooltip trigger="hover">
+        <template #trigger>
+          <n-button :disabled="!audioStore.currentTask" @click="handleStop">停止</n-button>
+        </template>
+        停止当前播放
+      </n-tooltip>
+      <n-tooltip trigger="hover">
+        <template #trigger>
+          <n-button :disabled="!task" type="primary" ghost @click="handleExecute">执行</n-button>
+        </template>
+        立即执行该任务
+      </n-tooltip>
+    </n-button-group>
+  </div>
+</template>
+
+<style scoped>
+.running-task-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.running-task-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cbd5e1;
+}
+
+.status-dot.status-success {
+  background: #18a058;
+  box-shadow: 0 0 0 3px rgba(24, 160, 88, 0.18);
+}
+
+.status-dot.status-warning {
+  background: #f0a020;
+}
+
+.task-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.task-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+</style>
