@@ -1,18 +1,30 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { useNoticeStore } from '@/stores/notices'
-import { useAudioPermission } from '@/composables/useAudioPermission'
+import { useScheduleStore } from '@/stores/schedule'
+import { useAudioStore } from '@/stores/audio'
 import type { AppNotice, NoticeAction, NoticeActionKey } from '@/stores/notices'
 
 const noticeStore = useNoticeStore()
 const { notices } = storeToRefs(noticeStore)
 
-const { unlock, playBell } = useAudioPermission()
+const audioStore = useAudioStore()
+const scheduleStore = useScheduleStore()
 const pendingAction = ref<NoticeActionKey | null>(null)
 
 async function handleAction(notice: AppNotice, action: NoticeAction) {
   if (action.key === 'dismiss') {
     noticeStore.remove(notice.id)
+    return
+  }
+
+  if (action.key === 'select-folder') {
+    const result = await scheduleStore.selectFolder()
+    noticeStore.pushNotice({
+      type: result.ok ? 'success' : 'warning',
+      title: result.ok ? '项目文件夹已加载' : '选择项目文件夹',
+      message: result.message,
+    })
     return
   }
 
@@ -23,8 +35,8 @@ async function handleAction(notice: AppNotice, action: NoticeAction) {
 
   pendingAction.value = action.key
   try {
-    if (await unlock()) {
-      await playBell()
+    if (await audioStore.unlock()) {
+      await audioStore.playBell()
     }
   } finally {
     pendingAction.value = null
