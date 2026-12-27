@@ -12,12 +12,13 @@ import {
   useMessage,
 } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
+import TaskVolumeControl from '@/components/TaskVolumeControl.vue'
 import { useBellPlayer } from '@/composables/useBellPlayer'
 import { useScheduleStore } from '@/stores/schedule'
 import type { TaskInput } from '@/stores/schedule'
 import { WEEKDAYS } from '@/types/bell'
 import type { BellTask } from '@/types/bell'
-import { formatWeekdays } from '@/utils/config'
+import { formatWeekdays, normalizeVolume } from '@/utils/config'
 
 const scheduleStore = useScheduleStore()
 const player = useBellPlayer()
@@ -35,6 +36,7 @@ const form = reactive<TaskInput>({
   bell: '',
   weekdays: [1, 2, 3, 4, 5],
   enabled: true,
+  volume: 1,
 })
 
 const bellOptions = computed(() => {
@@ -130,6 +132,12 @@ const columns: DataTableColumns<BellTask> = [
     },
   },
   {
+    title: '音量',
+    key: 'volume',
+    width: 100,
+    render: (row) => h(TaskVolumeControl, { task: row }),
+  },
+  {
     title: '启用',
     key: 'enabled',
     width: 66,
@@ -192,6 +200,7 @@ function resetForm() {
   form.bell = scheduleStore.audioFiles[0]?.path ?? ''
   form.weekdays = [1, 2, 3, 4, 5]
   form.enabled = true
+  form.volume = 1
 }
 
 function openCreate() {
@@ -207,6 +216,7 @@ function openEdit(task: BellTask) {
   form.bell = task.bell
   form.weekdays = [...task.weekdays]
   form.enabled = task.enabled
+  form.volume = normalizeVolume(task.volume)
   showModal.value = true
 }
 
@@ -236,10 +246,10 @@ async function handleDelete(task: BellTask) {
   message[result.ok ? 'success' : 'error'](result.message)
 }
 
-async function handlePreview(bell: string) {
+async function handlePreview(bell: string, volume = 1) {
   previewing.value = true
   try {
-    await player.preview(bell)
+    await player.preview(bell, volume)
   } finally {
     previewing.value = false
   }
@@ -357,7 +367,7 @@ async function handleSaveConfigAfterClear() {
         :single-line="false"
         :row-key="(row: BellTask) => row.id"
         :pagination="{ pageSize: 20, showSizePicker: true, pageSizes: [10, 20, 50] }"
-        :scroll-x="860"
+        :scroll-x="960"
       >
         <template #empty>
           <n-empty description="暂无播放任务，点击右上角「添加任务」创建">
@@ -401,11 +411,30 @@ async function handleSaveConfigAfterClear() {
               placeholder="从项目文件夹中选择铃声文件"
               style="flex: 1"
             />
-            <n-button :loading="previewing" @click="handlePreview(form.bell)">试听</n-button>
+            <n-button :loading="previewing" @click="handlePreview(form.bell, form.volume)">试听</n-button>
           </n-flex>
           <template #feedback>
             <n-text depth="3" style="font-size: 12px">
               铃声文件来自项目文件夹；留空则使用系统默认提示音
+            </n-text>
+          </template>
+        </n-form-item>
+
+        <n-form-item label="响铃音量">
+          <n-flex :size="12" align="center" style="width: 100%">
+            <n-slider
+              v-model:value="form.volume"
+              :min="0"
+              :max="1"
+              :step="0.01"
+              :format-tooltip="(value: number) => `${Math.round(value * 100)}%`"
+              style="flex: 1"
+            />
+            <n-text style="width: 44px; text-align: right">{{ Math.round(form.volume * 100) }}%</n-text>
+          </n-flex>
+          <template #feedback>
+            <n-text depth="3" style="font-size: 12px">
+              仅对该任务生效；也可在任务列表中直接点击音量调整
             </n-text>
           </template>
         </n-form-item>
