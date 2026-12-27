@@ -1,42 +1,56 @@
 # web-school-bell
 
-This template should help get you started developing with Vue 3 in Vite.
+纯前端学校铃声系统（Vue 3 + Vite + Naive UI）。任务配置与铃声文件都从用户选择的项目文件夹中读取，无需后端服务。
 
-## Recommended IDE Setup
-
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
-
-## Recommended Browser Setup
-
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
-
-## Type Support for `.vue` Imports in TS
-
-TypeScript cannot handle type information for `.vue` imports by default, so we replace the `tsc` CLI with `vue-tsc` for type checking. In editors, we need [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) to make the TypeScript language service aware of `.vue` types.
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vite.dev/config/).
-
-## Project Setup
+## 启动
 
 ```sh
 npm install
-```
-
-### Compile and Hot-Reload for Development
-
-```sh
 npm run dev
 ```
 
-### Type-Check, Compile and Minify for Production
+生产构建：`npm run build`。
 
-```sh
-npm run build
+> 可读写目录访问依赖 File System Access API，需使用 Chrome / Edge 并在 `localhost` 或 HTTPS 环境下打开。其他浏览器会自动降级为只读模式（`webkitdirectory`），修改保存在浏览器本地，可导出 `config.json`。
+
+## 使用方式
+
+1. 点击右上角「选择文件夹」（或在「系统设置」中选择）选定项目文件夹。应用会递归扫描其中的音频文件和配置文件，并记住该文件夹，下次打开自动恢复。
+2. 在「播放任务」中点击「添加任务」，填写任务名称、播放时间、响铃文件，并逐个勾选周一至周日是否重复播放（全部不勾选表示只自动播放一次）。
+3. 任务新增、编辑、删除或启用状态变更时，会自动写回项目文件夹中的配置文件；也可手动点击「保存配置」。
+4. 在「铃声管理」中可试听文件夹内的铃声，或在可读写模式下上传新的铃声文件（写入 `bells/` 目录）。
+5. 首次使用需点击「启用声音」完成浏览器音频授权，之后系统会在设定时间按星期自动播放对应铃声。
+
+## 项目文件夹结构与配置格式
+
+配置文件优先读取 `config.json`，其次支持 `tasks.json`、`schedule.json`、`bell-tasks.json`、`settings.json`；新增配置默认写入 `config.json`（若已有配置文件则写回原文件）。
+
+```text
+my-school-bell/
+├── config.json
+└── bells/
+    ├── class-begin.mp3
+    └── class-over.wav
 ```
+
+```json
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "task-1",
+      "name": "上课铃",
+      "time": "08:00",
+      "bell": "bells/class-begin.mp3",
+      "weekdays": [1, 2, 3, 4, 5],
+      "enabled": true
+    }
+  ]
+}
+```
+
+- `time`：`HH:mm`（24 小时制）
+- `bell`：响铃文件相对于项目文件夹的路径；留空则使用默认提示音
+- `weekdays`：`1`=周一 … `7`=周日；为空数组 `[]` 表示仅播放一次
+- `enabled`：是否启用
+- 支持音频格式：mp3 / wav / ogg / m4a / aac / flac / webm / opus（以浏览器解码能力为准）
