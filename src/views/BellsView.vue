@@ -3,10 +3,12 @@ import { computed, ref } from 'vue'
 import { h } from 'vue'
 import { NButton, NTag, useMessage } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
+import { useBellPlayer } from '@/composables/useBellPlayer'
 import { useScheduleStore } from '@/stores/schedule'
 import type { AudioFileEntry } from '@/types/bell'
 
 const scheduleStore = useScheduleStore()
+const player = useBellPlayer()
 const message = useMessage()
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
@@ -66,8 +68,7 @@ function formatSize(bytes: number): string {
 async function handlePreview(entry: AudioFileEntry) {
   previewingPath.value = entry.path
   try {
-    const result = await scheduleStore.previewBell(entry.path)
-    message[result.ok ? 'success' : 'warning'](result.message)
+    await player.preview(entry.path)
   } finally {
     previewingPath.value = ''
   }
