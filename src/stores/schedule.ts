@@ -178,6 +178,9 @@ export const useScheduleStore = defineStore('schedule', () => {
         : 'granted'
       const mode: FolderAccessMode = writePermission === 'granted' ? 'readwrite' : 'readonly'
 
+      if (folderName.value && folderName.value !== scan.folderName) {
+        playLogs.value = []
+      }
       directoryHandle.value = handle
       fallbackFiles = null
       applyScanResult(scan.folderName, scan, mode)
@@ -201,6 +204,9 @@ export const useScheduleStore = defineStore('schedule', () => {
     loading.value = true
     errorMessage.value = ''
     try {
+      if (folderName.value && folderName.value !== folder) {
+        playLogs.value = []
+      }
       directoryHandle.value = null
       fallbackFiles = files
       const scan = buildFallbackScan(folder, files)
@@ -247,6 +253,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     fallbackFiles = null
     audioFiles.value = []
     tasks.value = []
+    playLogs.value = []
     configPath.value = DEFAULT_CONFIG_FILENAME
     folderName.value = ''
     accessMode.value = 'none'
