@@ -60,6 +60,22 @@ function getWeekday(date: Date): number {
   return date.getDay() === 0 ? 7 : date.getDay()
 }
 
+/** 仅接受由真实播放写入的记录，过滤持久化的示例/损坏数据。 */
+function isValidPlayLog(value: unknown): value is PlayLog {
+  if (!value || typeof value !== 'object') return false
+  const log = value as Record<string, unknown>
+  if (typeof log.id !== 'string' || typeof log.taskId !== 'string') return false
+  if (typeof log.taskName !== 'string' || !log.taskName.trim()) return false
+  if (typeof log.bell !== 'string') return false
+  if (typeof log.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(log.date)) return false
+  if (typeof log.time !== 'string' || !/^\d{2}:\d{2}$/.test(log.time)) return false
+  if (typeof log.createdAt !== 'string' || Number.isNaN(Date.parse(log.createdAt))) return false
+  if (log.status !== 'played' && log.status !== 'failed') return false
+  if (log.message !== undefined && typeof log.message !== 'string') return false
+  if (/^(demo|sample|example|mock|fake)[-_]/i.test(log.id)) return false
+  return true
+}
+
 export const useScheduleStore = defineStore('schedule', () => {
   const audioStore = useAudioStore()
   const noticeStore = useNoticeStore()
@@ -556,5 +572,13 @@ export const useScheduleStore = defineStore('schedule', () => {
   persist: {
     key: 'web-school-bell:schedule',
     pick: ['tasks', 'playLogs', 'folderName', 'accessMode', 'configPath', 'lastSavedAt'],
+    afterHydrate(context) {
+      const store = context.store as unknown as { playLogs?: unknown }
+      if (Array.isArray(store.playLogs)) {
+        store.playLogs = store.playLogs.filter(isValidPlayLog)
+      } else {
+        store.playLogs = []
+      }
+    },
   },
 })
