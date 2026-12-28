@@ -50,6 +50,8 @@ export interface PlayLog {
   bell: string
   date: string
   time: string
+  /** 实际播放发生时的 ISO 时间戳，用于区分真实播放记录 */
+  createdAt: string
   status: 'played' | 'failed'
   message?: string
 }
