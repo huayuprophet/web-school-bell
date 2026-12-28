@@ -121,12 +121,15 @@ async function handleSelectFolder() {
       <n-empty v-else description="今天没有待播放的任务" />
     </n-card>
 
-    <n-card v-if="scheduleStore.playLogs.length" class="schedule-card" title="最近播放记录">
-      <n-list>
+    <n-card class="schedule-card" title="最近播放记录">
+      <template #header-extra>
+        <n-tag :bordered="false">真实播放历史</n-tag>
+      </template>
+      <n-list v-if="scheduleStore.playLogs.length">
         <n-list-item v-for="log in scheduleStore.playLogs.slice(0, 10)" :key="log.id">
           <n-flex align="center" justify="space-between" :size="16">
             <n-flex align="center" :size="12">
-              <n-text class="schedule-time">{{ log.time }}</n-text>
+              <n-text class="schedule-time">{{ log.date }} {{ log.time }}</n-text>
               <n-text>{{ log.taskName }}</n-text>
               <n-text depth="3" style="font-size: 12px">{{ log.bell || '默认提示音' }}</n-text>
             </n-flex>
@@ -136,6 +139,7 @@ async function handleSelectFolder() {
           </n-flex>
         </n-list-item>
       </n-list>
+      <n-empty v-else description="暂无播放历史，任务实际播放后会在此显示" />
     </n-card>
   </div>
 </template>
