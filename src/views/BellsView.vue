@@ -3,9 +3,11 @@ import { computed, h, ref } from 'vue'
 import { NButton, NTag } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { useActionMessage } from '@/composables/useActionMessage'
+import { useAudioStore } from '@/stores/audio'
 import { useScheduleStore } from '@/stores/schedule'
 import type { AudioFileEntry } from '@/types/bell'
 
+const audioStore = useAudioStore()
 const scheduleStore = useScheduleStore()
 const notify = useActionMessage()
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -40,18 +42,20 @@ const columns: DataTableColumns<AudioFileEntry> = [
   {
     title: '操作',
     key: 'actions',
-    width: 100,
-    render: (row) =>
-      h(
+    width: 110,
+    render: (row) => {
+      const active = previewingPath.value === row.path
+      return h(
         NButton,
         {
           size: 'tiny',
           quaternary: true,
-          loading: previewingPath.value === row.path,
+          type: active ? 'error' : 'default',
           onClick: () => void handlePreview(row),
         },
-        { default: () => '试听' },
-      ),
+        { default: () => (active ? '取消试听' : '试听') },
+      )
+    },
   },
 ]
 
@@ -64,12 +68,13 @@ function formatSize(bytes: number): string {
 }
 
 async function handlePreview(entry: AudioFileEntry) {
-  previewingPath.value = entry.path
-  try {
-    await notify(scheduleStore.previewBell(entry.path))
-  } finally {
+  if (previewingPath.value === entry.path) {
+    await audioStore.stop()
     previewingPath.value = ''
+    return
   }
+  const result = await notify(scheduleStore.previewBell(entry.path))
+  previewingPath.value = result.ok ? entry.path : ''
 }
 
 async function handleFilesSelected(event: Event) {
