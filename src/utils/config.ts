@@ -115,6 +115,17 @@ export function normalizePlayDuration(value: unknown): number | undefined {
   return Math.round(num * 100) / 100
 }
 
+/** 归一化循环播放开关；仅接受 true / 1 等明确开启的值。 */
+export function normalizeLoop(value: unknown): boolean {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value === 1
+  if (typeof value === 'string') {
+    const text = value.trim().toLowerCase()
+    return text === 'true' || text === '1' || text === 'yes'
+  }
+  return false
+}
+
 function firstString(record: Record<string, unknown>, keys: string[]): string {
   for (const key of keys) {
     const value = record[key]
@@ -183,6 +194,10 @@ export function parseConfig(raw: unknown): BellTask[] {
         record.playSeconds,
     )
 
+    const loop =
+      durationSeconds !== undefined &&
+      normalizeLoop(record.loop ?? record.loopPlayback ?? record.repeatLoop)
+
     tasks.push({
       id: firstString(record, ['id']) || createTaskId(),
       name,
@@ -193,6 +208,7 @@ export function parseConfig(raw: unknown): BellTask[] {
       enabled,
       volume,
       ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+      ...(loop ? { loop: true } : {}),
     })
   }
 
@@ -202,19 +218,22 @@ export function parseConfig(raw: unknown): BellTask[] {
 export function serializeConfig(tasks: BellTask[]): string {
   const config: ProjectConfig = {
     version: CONFIG_VERSION,
-    tasks: tasks.map((task) => ({
-      id: task.id,
-      name: task.name,
-      time: task.time,
-      bell: task.bells[0] ?? '',
-      bells: [...task.bells],
-      weekdays: [...task.weekdays].sort((a, b) => a - b),
-      enabled: task.enabled,
-      volume: normalizeVolume(task.volume),
-      ...(normalizePlayDuration(task.durationSeconds) !== undefined
-        ? { durationSeconds: normalizePlayDuration(task.durationSeconds) }
-        : {}),
-    })),
+    tasks: tasks.map((task) => {
+      const durationSeconds = normalizePlayDuration(task.durationSeconds)
+      const loop = durationSeconds !== undefined && normalizeLoop(task.loop)
+      return {
+        id: task.id,
+        name: task.name,
+        time: task.time,
+        bell: task.bells[0] ?? '',
+        bells: [...task.bells],
+        weekdays: [...task.weekdays].sort((a, b) => a - b),
+        enabled: task.enabled,
+        volume: normalizeVolume(task.volume),
+        ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+        ...(loop ? { loop: true } : {}),
+      }
+    }),
   }
   return `${JSON.stringify(config, null, 2)}\n`
 }

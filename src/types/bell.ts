@@ -23,6 +23,8 @@ export interface BellTask {
   volume: number
   /** 本次任务累计播放时长（秒）；缺省表示播完所有铃声 */
   durationSeconds?: number
+  /** 循环播放铃声；需与正数播放时长同时使用，避免无限循环 */
+  loop?: boolean
 }
 
 export interface ProjectConfig {
