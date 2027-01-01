@@ -5,8 +5,6 @@ import {
   normalizePlayDuration,
 } from '@/utils/playback'
 
-export { normalizeLoop, normalizePlayDuration }
-
 export const AUDIO_EXTENSIONS = [
   'mp3',
   'wav',
