@@ -126,7 +126,7 @@ const columns: DataTableColumns<BellTask> = [
         return h(
           NTag,
           { size: 'small', type: 'info', bordered: false },
-          { default: () => '单次播放' },
+          { default: () => '仅手动播放' },
         )
       }
       return h(
@@ -335,7 +335,7 @@ function handleClearAll() {
       <template #header-extra>
         <n-space :size="8">
           <n-text depth="3" style="font-size: 12px">
-            {{ formatWeekdays([1, 2, 3, 4, 5, 6, 7]) }}可逐日勾选；全不选表示仅播放一次
+            {{ formatWeekdays([1, 2, 3, 4, 5, 6, 7]) }}可逐日勾选；全不选表示不自动播放，仅手动执行
           </n-text>
           <n-popconfirm
             v-if="scheduleStore.sortedTasks.length"
@@ -498,7 +498,7 @@ function handleClearAll() {
               <n-button size="tiny" quaternary @click="setWeekdays([1, 2, 3, 4, 5, 6, 7])">每天</n-button>
               <n-button size="tiny" quaternary @click="setWeekdays([1, 2, 3, 4, 5])">工作日</n-button>
               <n-button size="tiny" quaternary @click="setWeekdays([6, 7])">周末</n-button>
-              <n-button size="tiny" quaternary @click="setWeekdays([])">仅一次</n-button>
+              <n-button size="tiny" quaternary @click="setWeekdays([])">仅手动</n-button>
             </n-space>
             <n-checkbox-group v-model:value="form.weekdays">
               <n-grid cols="7" :x-gap="6">
@@ -509,7 +509,7 @@ function handleClearAll() {
             </n-checkbox-group>
             <div style="margin-top: 8px">
               <n-text depth="3" style="font-size: 12px">
-                {{ form.weekdays.length ? `将在${formatWeekdays(form.weekdays)}自动播放` : '不勾选任何星期则仅自动播放一次' }}
+                {{ form.weekdays.length ? `将在${formatWeekdays(form.weekdays)}自动播放` : '不勾选任何星期则不自动播放，仅可通过「执行」手动播放' }}
               </n-text>
             </div>
           </div>

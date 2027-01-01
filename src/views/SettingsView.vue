@@ -117,7 +117,7 @@ async function handleDisconnect() {
           <li><code>name</code>：任务名称</li>
           <li><code>bell</code>：首个响铃文件相对于项目文件夹的路径（兼容旧配置），留空则使用默认提示音</li>
           <li><code>bells</code>：按顺序播放的响铃文件路径数组；留空或 <code>[]</code> 则使用默认提示音</li>
-          <li><code>weekdays</code>：重复播放的星期，<code>1</code>=周一 … <code>7</code>=周日；为空数组表示只播放一次</li>
+          <li><code>weekdays</code>：重复播放的星期，<code>1</code>=周一 … <code>7</code>=周日；为空数组表示不自动播放，仅手动执行</li>
           <li><code>enabled</code>：是否启用该任务</li>
           <li><code>volume</code>：该任务的播放音量，<code>0</code>~<code>1</code>（也支持 <code>0</code>~<code>100</code> 百分比）；缺省为 <code>1</code></li>
           <li><code>durationSeconds</code>：累计播放时长（秒），多铃声按序累计计时，到达即结束任务；设为 <code>0</code>、缺省或省略表示不限制时长、播完所有铃声（也兼容 <code>duration</code> / <code>playDuration</code>）</li>
