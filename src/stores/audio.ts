@@ -1,6 +1,11 @@
 import { defineStore } from 'pinia'
 import { computed, readonly, ref } from 'vue'
-import { normalizePlayDuration } from '@/utils/config'
+import {
+  DEFAULT_TONE_DURATION,
+  computePlaybackEndAt,
+  normalizePlayDuration,
+  resolveEffectivePlaybackSeconds,
+} from '@/utils/playback'
 
 export type AudioPermissionStatus = 'unsupported' | 'locked' | 'unlocked'
 export type PlaybackState = 'idle' | 'playing' | 'paused'
@@ -26,8 +31,6 @@ const AudioContextClass: AudioContextConstructor | undefined =
       (window as Window & { webkitAudioContext?: AudioContextConstructor }).webkitAudioContext)
 
 const STATUS_CHECK_INTERVAL = 3000
-/** 默认提示音单次播放时长（秒） */
-const DEFAULT_TONE_DURATION = 1.5
 
 export const useAudioStore = defineStore('audio', () => {
   const status = ref<AudioPermissionStatus>(AudioContextClass ? 'locked' : 'unsupported')
@@ -78,26 +81,25 @@ export const useAudioStore = defineStore('audio', () => {
   const effectiveDurationSeconds = computed<number | null>(() => {
     const task = currentTask.value
     if (!task) return null
-    const limit = normalizePlayDuration(task.durationSeconds) ?? null
-    // 循环播放受播放时长严格限制
-    if (task.loop && limit !== null) return limit
-    const natural = bellTotalDuration.value
-    if (natural === null) return limit
-    return limit !== null ? Math.min(limit, natural) : natural
+    return resolveEffectivePlaybackSeconds(
+      task.durationSeconds,
+      task.loop,
+      bellTotalDuration.value,
+    )
   })
 
   function getPlaybackEndAt(nowMs = Date.now()): Date | null {
     const task = currentTask.value
     if (!task) return null
-    const total = effectiveDurationSeconds.value
-    if (total === null) return null
     const startedAt = playbackStartedAtMs.value ?? Date.parse(task.startedAt)
-    if (Number.isNaN(startedAt)) return null
-    let paused = pausedTotalMs.value
-    if (playbackState.value === 'paused' && pausedAtMs.value !== null) {
-      paused += Math.max(0, nowMs - pausedAtMs.value)
-    }
-    return new Date(startedAt + total * 1000 + paused)
+    return computePlaybackEndAt({
+      startedAtMs: startedAt,
+      effectiveDurationSeconds: effectiveDurationSeconds.value,
+      pausedTotalMs: pausedTotalMs.value,
+      pausedAtMs: pausedAtMs.value,
+      isPaused: playbackState.value === 'paused',
+      nowMs,
+    })
   }
 
   function clearDurationTimeout() {
