@@ -386,6 +386,14 @@ export const useAudioStore = defineStore('audio', () => {
     return true
   }
 
+  /** 解锁音频并播放一次默认提示音，用于首次授权。 */
+  async function enableSound(): Promise<boolean> {
+    const ok = await unlock()
+    if (ok) {
+      await playBell()
+    }
+    return ok
+  }
 
   /** 设置当前播放音量（用于单次播放及播放中实时调整，不持久化） */
   function setVolume(value: number) {
@@ -406,6 +414,7 @@ export const useAudioStore = defineStore('audio', () => {
     isPlaying,
     isPaused,
     unlock,
+    enableSound,
     playBell,
     playAudioFile,
     playSequence,
