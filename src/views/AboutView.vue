@@ -33,6 +33,16 @@ import pkg from '../../package.json'
         <n-descriptions-item label="运行方式">
           纯前端运行，数据保存在本地项目文件夹与浏览器本地，无需服务器
         </n-descriptions-item>
+        <n-descriptions-item label="GitHub 仓库">
+          <a
+            class="about-repo-link"
+            href="https://github.com/huayuprophet/web-school-bell"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            https://github.com/huayuprophet/web-school-bell
+          </a>
+        </n-descriptions-item>
       </n-descriptions>
     </n-card>
   </div>
@@ -65,5 +75,10 @@ import pkg from '../../package.json'
 
 .about-meta {
   margin-top: 20px;
+}
+
+.about-repo-link {
+  color: #18a058;
+  word-break: break-all;
 }
 </style>
