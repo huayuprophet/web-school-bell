@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
+import { dateZhCN, zhCN } from 'naive-ui'
 import type { MenuOption } from 'naive-ui'
 import { useAudioStore } from '@/stores/audio'
 import { useNoticeStore } from '@/stores/notices'
@@ -89,86 +90,88 @@ const menuOptions: MenuOption[] = [
 </script>
 
 <template>
-  <n-message-provider>
-    <n-dialog-provider>
-      <n-notification-provider>
-        <n-loading-bar-provider>
-          <n-layout class="app-layout">
-            <n-layout-header bordered class="app-header">
-              <div class="header-top">
-                <n-flex align="center" :size="12" class="brand-area">
-                  <img class="brand-logo" src="/logo.svg" alt="通用打铃系统 Logo" />
-                  <n-text class="brand-title">通用打铃系统</n-text>
-                </n-flex>
+  <n-config-provider :locale="zhCN" :date-locale="dateZhCN" abstract>
+    <n-message-provider>
+      <n-dialog-provider>
+        <n-notification-provider>
+          <n-loading-bar-provider>
+            <n-layout class="app-layout">
+              <n-layout-header bordered class="app-header">
+                <div class="header-top">
+                  <n-flex align="center" :size="12" class="brand-area">
+                    <img class="brand-logo" src="/logo.svg" alt="通用打铃系统 Logo" />
+                    <n-text class="brand-title">通用打铃系统</n-text>
+                  </n-flex>
 
-                <n-space align="center" :size="12" class="header-actions">
-                <n-tag v-if="scheduleStore.isReady" type="info" :bordered="false">
-                  {{ scheduleStore.folderName }}（{{ scheduleStore.isReadOnly ? '只读' : '可读写' }}）
-                </n-tag>
-                <n-button size="small" quaternary @click="handleSelectFolder">
-                  {{ scheduleStore.isReady ? '切换文件夹' : '选择文件夹' }}
-                </n-button>
-                <n-tag :type="soundTagType" :bordered="false">{{ soundLabel }}</n-tag>
-                <n-button
-                  v-if="audioStore.status === 'locked'"
-                  type="primary"
-                  size="small"
-                  :loading="enabling"
-                  @click="handleEnableSound"
-                >
-                  启用声音
-                </n-button>
-                <n-button
-                  v-else-if="audioStore.status === 'unlocked'"
-                  quaternary
-                  size="small"
-                  @click="handleTestSound"
-                >
-                  试听铃声
-                </n-button>
-                <n-avatar round size="small">管</n-avatar>
-                </n-space>
-              </div>
+                  <n-space align="center" :size="12" class="header-actions">
+                  <n-tag v-if="scheduleStore.isReady" type="info" :bordered="false">
+                    {{ scheduleStore.folderName }}（{{ scheduleStore.isReadOnly ? '只读' : '可读写' }}）
+                  </n-tag>
+                  <n-button size="small" quaternary @click="handleSelectFolder">
+                    {{ scheduleStore.isReady ? '切换文件夹' : '选择文件夹' }}
+                  </n-button>
+                  <n-tag :type="soundTagType" :bordered="false">{{ soundLabel }}</n-tag>
+                  <n-button
+                    v-if="audioStore.status === 'locked'"
+                    type="primary"
+                    size="small"
+                    :loading="enabling"
+                    @click="handleEnableSound"
+                  >
+                    启用声音
+                  </n-button>
+                  <n-button
+                    v-else-if="audioStore.status === 'unlocked'"
+                    quaternary
+                    size="small"
+                    @click="handleTestSound"
+                  >
+                    试听铃声
+                  </n-button>
+                  <n-avatar round size="small">管</n-avatar>
+                  </n-space>
+                </div>
 
-              <div class="running-task-wrap">
-                <running-task-bar />
-              </div>
-            </n-layout-header>
+                <div class="running-task-wrap">
+                  <running-task-bar />
+                </div>
+              </n-layout-header>
 
-            <app-notices class="layout-notices" />
+              <app-notices class="layout-notices" />
 
-            <n-layout has-sider class="app-body">
-              <n-layout-sider
-                bordered
-                collapse-mode="width"
-                :width="220"
-                :collapsed-width="64"
-                :collapsed="collapsed"
-                show-trigger
-                @collapse="collapsed = true"
-                @expand="collapsed = false"
-              >
-                <n-menu
-                  :value="activeKey"
-                  :collapsed="collapsed"
+              <n-layout has-sider class="app-body">
+                <n-layout-sider
+                  bordered
+                  collapse-mode="width"
+                  :width="220"
                   :collapsed-width="64"
-                  :collapsed-icon-size="20"
-                  :options="menuOptions"
-                  @update:value="handleMenuSelect"
-                />
-              </n-layout-sider>
+                  :collapsed="collapsed"
+                  show-trigger
+                  @collapse="collapsed = true"
+                  @expand="collapsed = false"
+                >
+                  <n-menu
+                    :value="activeKey"
+                    :collapsed="collapsed"
+                    :collapsed-width="64"
+                    :collapsed-icon-size="20"
+                    :options="menuOptions"
+                    @update:value="handleMenuSelect"
+                  />
+                </n-layout-sider>
 
-              <n-layout-content class="app-main" content-style="overflow: hidden;">
-                <n-scrollbar content-style="padding: 24px;">
-                  <router-view />
-                </n-scrollbar>
-              </n-layout-content>
+                <n-layout-content class="app-main" content-style="overflow: hidden;">
+                  <n-scrollbar content-style="padding: 24px;">
+                    <router-view />
+                  </n-scrollbar>
+                </n-layout-content>
+              </n-layout>
             </n-layout>
-          </n-layout>
-        </n-loading-bar-provider>
-      </n-notification-provider>
-    </n-dialog-provider>
-  </n-message-provider>
+          </n-loading-bar-provider>
+        </n-notification-provider>
+      </n-dialog-provider>
+    </n-message-provider>
+  </n-config-provider>
 </template>
 
 <style>
