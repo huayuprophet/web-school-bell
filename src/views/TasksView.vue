@@ -2,21 +2,37 @@
 import { computed, h, reactive, ref } from 'vue'
 import {
   NButton,
+  NEmpty,
   NPopconfirm,
   NSwitch,
   NTag,
   NText,
   NTooltip,
+  NTree,
   useDialog,
 } from 'naive-ui'
-import type { DataTableColumns } from 'naive-ui'
+import type {
+  DataTableColumns,
+  TransferRenderSourceList,
+  TreeOption,
+  TreeProps,
+} from 'naive-ui'
 import TaskVolumeControl from '@/components/TaskVolumeControl.vue'
 import { useActionMessage } from '@/composables/useActionMessage'
 import { useScheduleStore } from '@/stores/schedule'
 import type { TaskInput } from '@/stores/schedule'
 import { WEEKDAYS } from '@/types/bell'
 import type { BellTask } from '@/types/bell'
-import { formatWeekdays, normalizeVolume } from '@/utils/config'
+import { formatWeekdays, normalizePath, normalizeVolume } from '@/utils/config'
+
+interface BellTreeOption extends TreeOption {
+  key: string
+  label: string
+  isLeaf?: boolean
+  children?: BellTreeOption[]
+  path?: string
+  missing?: boolean
+}
 
 const scheduleStore = useScheduleStore()
 const notify = useActionMessage()
@@ -36,18 +52,106 @@ const form = reactive<TaskInput>({
   durationSeconds: null,
 })
 
-const bellOptions = computed(() => {
-  const options = scheduleStore.audioFiles.map((entry) => ({
-    label: entry.path,
-    value: entry.path,
-  }))
+const bellFileMap = computed(() => {
+  const map = new Map<string, { path: string; name: string; missing: boolean }>()
+  for (const entry of scheduleStore.audioFiles) {
+    const path = normalizePath(entry.path)
+    map.set(path, { path, name: entry.name, missing: false })
+  }
   for (const bell of form.bells) {
-    if (!options.some((item) => item.value === bell)) {
-      options.unshift({ label: `${bell}（文件缺失）`, value: bell })
+    const path = normalizePath(bell)
+    if (!map.has(path)) {
+      map.set(path, { path, name: path, missing: true })
     }
   }
-  return options
+  return map
 })
+
+const sortedBellFiles = computed(() =>
+  [...bellFileMap.value.values()].sort((a, b) => a.path.localeCompare(b.path, 'zh-CN')),
+)
+
+const bellTransferOptions = computed(() =>
+  sortedBellFiles.value.map((item) => ({ label: item.path, value: item.path })),
+)
+
+const bellTreeOptions = computed<BellTreeOption[]>(() => {
+  const root: BellTreeOption[] = []
+  const dirs = new Map<string, BellTreeOption>()
+  for (const item of sortedBellFiles.value) {
+    const segments = item.path.split('/')
+    let siblings = root
+    let dirPath = ''
+    for (let i = 0; i < segments.length - 1; i++) {
+      const segment = segments[i] ?? ''
+      dirPath = dirPath ? `${dirPath}/${segment}` : segment
+      let dir = dirs.get(dirPath)
+      if (!dir) {
+        dir = { key: `dir:${dirPath}`, label: segment, children: [] }
+        dirs.set(dirPath, dir)
+        siblings.push(dir)
+      }
+      siblings = dir.children ?? []
+    }
+    siblings.push({
+      key: item.path,
+      label: item.missing ? item.path : item.name,
+      isLeaf: true,
+      path: item.path,
+      missing: item.missing,
+    })
+  }
+  return root
+})
+
+function filterBellTree(pattern: string, option: TreeOption): boolean {
+  if (!pattern) return true
+  const keyword = pattern.toLowerCase()
+  const item = option as BellTreeOption
+  const dirPath = item.key.startsWith('dir:') ? item.key.slice(4) : ''
+  return (
+    item.label.toLowerCase().includes(keyword) ||
+    dirPath.toLowerCase().includes(keyword) ||
+    (item.path ?? '').toLowerCase().includes(keyword)
+  )
+}
+
+const renderBellTreeLabel: TreeProps['renderLabel'] = ({ option }) => {
+  const item = option as BellTreeOption
+  if (!item.missing) return item.label
+  return h('span', { class: 'bell-tree-label' }, [
+    item.label,
+    h(NTag, { size: 'tiny', type: 'warning', bordered: false }, { default: () => '缺失' }),
+  ])
+}
+
+function applyTreeCheckedKeys(keys: Array<string | number>) {
+  const selected = new Set(keys.map(String))
+  const kept = form.bells.filter((bell) => selected.has(bell))
+  const added = keys.map(String).filter((key) => !form.bells.includes(key))
+  form.bells = [...kept, ...added]
+}
+
+function handleTransferUpdate(value: Array<string | number> | null) {
+  form.bells = (value ?? []).map(String)
+}
+
+const renderBellSourceList: TransferRenderSourceList = ({ pattern }) =>
+  h(NTree, {
+    data: bellTreeOptions.value,
+    checkable: true,
+    cascade: true,
+    checkStrategy: 'child',
+    selectable: false,
+    blockLine: true,
+    defaultExpandAll: true,
+    checkedKeys: form.bells,
+    pattern,
+    showIrrelevantNodes: false,
+    filter: filterBellTree,
+    renderLabel: renderBellTreeLabel,
+    'onUpdate:checkedKeys': (keys: Array<string | number>) => applyTreeCheckedKeys(keys),
+  })
 
 function moveBell(index: number, offset: number) {
   const target = index + offset
@@ -61,6 +165,73 @@ function moveBell(index: number, offset: number) {
 function removeBell(index: number) {
   form.bells = form.bells.filter((_, i) => i !== index)
 }
+
+const renderBellTargetList: TransferRenderSourceList = () =>
+  form.bells.length
+    ? h('div', { class: 'transfer-target-list' }, [
+        ...form.bells.map((bell, index) =>
+          h('div', { key: bell, class: 'bell-order-row' }, [
+            h('span', { class: 'bell-order-index' }, { default: () => `${index + 1}` }),
+            h(
+              NText,
+              { depth: scheduleStore.resolveBell(bell) ? 1 : 3, class: 'bell-order-name' },
+              { default: () => scheduleStore.describeBell(bell) },
+            ),
+            !scheduleStore.resolveBell(bell)
+              ? h(
+                  NTag,
+                  { size: 'tiny', type: 'warning', bordered: false },
+                  { default: () => '缺失' },
+                )
+              : null,
+            h(NTooltip, { trigger: 'hover' }, {
+              trigger: () =>
+                h('div', { class: 'bell-order-actions' }, [
+                  h(
+                    NButton,
+                    {
+                      size: 'tiny',
+                      quaternary: true,
+                      disabled: index === 0,
+                      title: '上移',
+                      onClick: () => moveBell(index, -1),
+                    },
+                    { default: () => '↑' },
+                  ),
+                  h(
+                    NButton,
+                    {
+                      size: 'tiny',
+                      quaternary: true,
+                      disabled: index === form.bells.length - 1,
+                      title: '下移',
+                      onClick: () => moveBell(index, 1),
+                    },
+                    { default: () => '↓' },
+                  ),
+                  h(
+                    NButton,
+                    {
+                      size: 'tiny',
+                      quaternary: true,
+                      type: 'error',
+                      title: '移除',
+                      onClick: () => removeBell(index),
+                    },
+                    { default: () => '×' },
+                  ),
+                ]),
+              default: () => '调整顺序或移除铃声',
+            }),
+          ]),
+        ),
+        h(
+          NText,
+          { depth: 3, style: 'display: block; margin-top: 8px; font-size: 12px' },
+          { default: () => '使用 ↑ / ↓ 调整播放顺序' },
+        ),
+      ])
+    : h(NEmpty, { size: 'small', description: '从左侧目录树勾选铃声' })
 
 const columns: DataTableColumns<BellTask> = [
   {
@@ -374,7 +545,7 @@ function handleClearAll() {
       v-model:show="showModal"
       preset="card"
       :title="editingId ? '编辑播放任务' : '添加播放任务'"
-      style="width: 620px; max-width: 95vw"
+      style="width: 760px; max-width: 95vw"
       :mask-closable="false"
     >
       <n-form label-placement="left" label-width="110" :show-require-mark="false">
@@ -393,65 +564,21 @@ function handleClearAll() {
         </n-form-item>
 
         <n-form-item label="响铃文件">
-          <div class="bell-picker">
-            <n-select
-              v-model:value="form.bells"
-              :options="bellOptions"
-              multiple
-              filterable
-              clearable
-              placeholder="从项目文件夹中多选铃声文件"
-            />
-            <div v-if="form.bells.length" class="bell-order-list">
-              <div
-                v-for="(bell, index) in form.bells"
-                :key="bell"
-                class="bell-order-row"
-              >
-                <span class="bell-order-index">{{ index + 1 }}</span>
-                <n-text :depth="scheduleStore.resolveBell(bell) ? 1 : 3" class="bell-order-name">
-                  {{ scheduleStore.describeBell(bell) }}
-                </n-text>
-                <n-tag
-                  v-if="!scheduleStore.resolveBell(bell)"
-                  size="tiny"
-                  type="warning"
-                  :bordered="false"
-                >
-                  缺失
-                </n-tag>
-                <n-flex :size="2" class="bell-order-actions">
-                  <n-button
-                    size="tiny"
-                    quaternary
-                    :disabled="index === 0"
-                    title="上移"
-                    @click="moveBell(index, -1)"
-                  >
-                    ↑
-                  </n-button>
-                  <n-button
-                    size="tiny"
-                    quaternary
-                    :disabled="index === form.bells.length - 1"
-                    title="下移"
-                    @click="moveBell(index, 1)"
-                  >
-                    ↓
-                  </n-button>
-                  <n-button size="tiny" quaternary type="error" title="移除" @click="removeBell(index)">
-                    ×
-                  </n-button>
-                </n-flex>
-              </div>
-              <n-text depth="3" style="display: block; margin-top: 8px; font-size: 12px">
-                使用 ↑ / ↓ 调整播放顺序
-              </n-text>
-            </div>
-          </div>
+          <n-transfer
+            class="bell-transfer"
+            :value="form.bells"
+            :options="bellTransferOptions"
+            source-title="项目铃声目录"
+            target-title="已选铃声"
+            source-filterable
+            source-filter-placeholder="搜索铃声文件"
+            :render-source-list="renderBellSourceList"
+            :render-target-list="renderBellTargetList"
+            @update:value="handleTransferUpdate"
+          />
           <template #feedback>
             <n-text depth="3" style="font-size: 12px">
-              可多选铃声并按列表顺序依次播放；不选则使用系统默认提示音
+              在左侧目录树勾选铃声（可勾选文件夹批量添加），右侧用 ↑ / ↓ 调整播放顺序；不选则使用系统默认提示音
             </n-text>
           </template>
         </n-form-item>
@@ -582,30 +709,33 @@ function handleClearAll() {
   font-variant-numeric: tabular-nums;
 }
 
-.bell-picker {
+.bell-transfer {
   width: 100%;
+  height: 320px;
 }
 
-.bell-order-list {
-  margin-top: 10px;
-  padding: 8px 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  background: #f8fafc;
+.bell-transfer :deep(.bell-tree-label) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.bell-order-row {
+.bell-transfer :deep(.transfer-target-list) {
+  padding: 4px 10px;
+}
+
+.bell-transfer :deep(.bell-order-row) {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 0;
+  padding: 6px 0;
 }
 
-.bell-order-row + .bell-order-row {
+.bell-transfer :deep(.bell-order-row + .bell-order-row) {
   border-top: 1px solid #edf0f4;
 }
 
-.bell-order-index {
+.bell-transfer :deep(.bell-order-index) {
   flex: none;
   width: 20px;
   height: 20px;
@@ -619,7 +749,7 @@ function handleClearAll() {
   font-weight: 600;
 }
 
-.bell-order-name {
+.bell-transfer :deep(.bell-order-name) {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -628,8 +758,10 @@ function handleClearAll() {
   font-size: 13px;
 }
 
-.bell-order-actions {
+.bell-transfer :deep(.bell-order-actions) {
+  display: flex;
   flex: none;
+  gap: 2px;
 }
 
 .weekday-tags {
