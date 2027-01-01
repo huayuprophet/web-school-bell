@@ -48,6 +48,25 @@ export interface ActionResult {
   message: string
 }
 
+/** 统一描述含有 bell / bells 字段的任务、播放记录或运行栏任务。 */
+export interface BellSource {
+  bell?: string
+  bells?: string[]
+}
+
+/** 归一化铃声路径数组：去重、去空、统一路径分隔符。 */
+export function normalizeBellPaths(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return Array.from(
+    new Set(
+      value
+        .filter((item): item is string => typeof item === 'string')
+        .map(normalizePath)
+        .filter(Boolean),
+    ),
+  )
+}
+
 function formatDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
@@ -112,16 +131,20 @@ export const useScheduleStore = defineStore('schedule', () => {
     return map
   })
 
+  const sortedTasks = computed(() =>
+    [...tasks.value].sort(
+      (a, b) => a.time.localeCompare(b.time) || a.name.localeCompare(b.name, 'zh-CN'),
+    ),
+  )
+
   const todayTasks = computed(() =>
-    tasks.value
-      .filter((task) => {
-        if (!task.enabled) return false
-        if (task.weekdays.length === 0) {
-          return task.lastPlayedDate !== todayDate.value
-        }
-        return task.weekdays.includes(todayWeekday.value)
-      })
-      .sort((a, b) => a.time.localeCompare(b.time) || a.name.localeCompare(b.name, 'zh-CN')),
+    sortedTasks.value.filter((task) => {
+      if (!task.enabled) return false
+      if (task.weekdays.length === 0) {
+        return task.lastPlayedDate !== todayDate.value
+      }
+      return task.weekdays.includes(todayWeekday.value)
+    }),
   )
 
   const todayPlayedCount = computed(
@@ -301,14 +324,10 @@ export const useScheduleStore = defineStore('schedule', () => {
     return { ok: true, message: '配置文件已导出' }
   }
 
-  function normalizeBells(paths: string[]): string[] {
-    return Array.from(new Set(paths.map(normalizePath).filter(Boolean)))
-  }
-
   function validateTask(input: TaskInput): ActionResult {
     if (!input.name.trim()) return { ok: false, message: '请填写任务名称' }
     if (!formatTime(input.time)) return { ok: false, message: '请填写有效的播放时间' }
-    for (const bell of normalizeBells(input.bells)) {
+    for (const bell of normalizeBellPaths(input.bells)) {
       if (!resolveBell(bell) && !audioFiles.value.some((item) => item.path === bell)) {
         return { ok: false, message: `找不到指定的铃声文件：${bell}` }
       }
@@ -320,7 +339,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     if (!isReady.value) return { ok: false, message: '请先选择项目文件夹' }
     const check = validateTask(input)
     if (!check.ok) return check
-    const bells = normalizeBells(input.bells)
+    const bells = normalizeBellPaths(input.bells)
     tasks.value = [
       ...tasks.value,
       {
@@ -345,7 +364,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     if (index === -1) return { ok: false, message: '任务不存在' }
     const current = tasks.value[index]
     if (!current) return { ok: false, message: '任务不存在' }
-    const bells = normalizeBells(input.bells)
+    const bells = normalizeBellPaths(input.bells)
     const updated: BellTask = {
       ...current,
       name: input.name.trim(),
@@ -363,6 +382,11 @@ export const useScheduleStore = defineStore('schedule', () => {
   async function removeTask(id: string): Promise<ActionResult> {
     if (!isReady.value) return { ok: false, message: '请先选择项目文件夹' }
     tasks.value = tasks.value.filter((task) => task.id !== id)
+    return saveConfig()
+  }
+
+  async function clearTasks(): Promise<ActionResult> {
+    tasks.value = []
     return saveConfig()
   }
 
@@ -403,38 +427,26 @@ export const useScheduleStore = defineStore('schedule', () => {
     }
   }
 
-  async function previewBell(bellPath: string, volume = 1): Promise<ActionResult> {
-    const gain = normalizeVolume(volume)
-    const entry = resolveBell(bellPath)
-    if (!entry) {
-      if (!bellPath) {
-        const ok = await audioStore.playBell(undefined, gain)
-        return ok
-          ? { ok: true, message: '已播放默认提示音' }
-          : { ok: false, message: '请先启用声音后再试听' }
-      }
-      return { ok: false, message: `找不到铃声文件：${bellPath}` }
-    }
-    const ok = await audioStore.playBell(entry.file, gain)
-    return ok
-      ? { ok: true, message: `正在试听 ${entry.name}` }
-      : { ok: false, message: '请先启用声音后再试听，或检查音频格式是否受支持' }
+  /** 取出任务或播放记录中的铃声列表，兼容旧配置只有 bell 的情况。 */
+  function getTaskBells(source: BellSource): string[] {
+    const bells = normalizeBellPaths(source.bells)
+    return bells.length > 0 ? bells : source.bell ? [normalizePath(source.bell)] : []
   }
 
-  async function previewBells(bellPaths: string[], volume = 1): Promise<ActionResult> {
-    const gain = normalizeVolume(volume)
-    const { files, missing } = resolveTaskBells(bellPaths)
-    if (missing.length) {
-      return { ok: false, message: `找不到铃声文件：${missing.join('、')}` }
-    }
-    const ok = await audioStore.playSequence(files, gain)
-    return ok
-      ? { ok: true, message: `正在按顺序试听 ${files.length} 个铃声` }
-      : { ok: false, message: '请先启用声音后再试听，或检查音频格式是否受支持' }
+  function describeBell(bell: string): string {
+    if (!bell) return '默认提示音'
+    return resolveBell(bell)?.name ?? bell.split('/').pop() ?? bell
   }
 
-  function getTaskBells(task: { bell: string; bells?: string[] }): string[] {
-    return task.bells?.length ? task.bells : task.bell ? [task.bell] : []
+  function describeBells(source: BellSource, separator = ' → '): string {
+    const bells = getTaskBells(source)
+    if (bells.length === 0) return '默认提示音'
+    return bells.map((bell) => resolveBell(bell)?.name || '铃声缺失').join(separator)
+  }
+
+  function getTaskUsageCount(bellPath: string): number {
+    const path = normalizePath(bellPath)
+    return tasks.value.filter((task) => getTaskBells(task).includes(path)).length
   }
 
   function resolveTaskBells(bells: string[]): { files: File[]; missing: string[] } {
@@ -451,75 +463,133 @@ export const useScheduleStore = defineStore('schedule', () => {
     return { files, missing }
   }
 
-  async function executeTask(
-    source: { id: string; name: string; bell: string; bells?: string[]; volume?: number },
-  ): Promise<ActionResult> {
-    const task = tasks.value.find((item) => item.id === source.id) ?? source
-    const bells = getTaskBells(task)
+  /** 统一试听入口：空列表播默认提示音，单文件直接播放，多文件按顺序播放。 */
+  async function previewBells(bellPaths: string[], volume = 1): Promise<ActionResult> {
+    const gain = normalizeVolume(volume)
+    const bells = normalizeBellPaths(bellPaths)
     const { files, missing } = resolveTaskBells(bells)
     if (missing.length) {
       return { ok: false, message: `找不到铃声文件：${missing.join('、')}` }
+    }
+    if (bells.length <= 1) {
+      const ok = await audioStore.playBell(files[0], gain)
+      if (!ok) {
+        return {
+          ok: false,
+          message: bells.length
+            ? '请先启用声音后再试听，或检查音频格式是否受支持'
+            : '请先启用声音后再试听',
+        }
+      }
+      return {
+        ok: true,
+        message: bells.length ? `正在试听 ${describeBell(bells[0] ?? '')}` : '已播放默认提示音',
+      }
+    }
+    const ok = await audioStore.playSequence(files, gain)
+    return ok
+      ? { ok: true, message: `正在按顺序试听 ${files.length} 个铃声` }
+      : { ok: false, message: '请先启用声音后再试听，或检查音频格式是否受支持' }
+  }
+
+  function previewBell(bellPath: string, volume = 1): Promise<ActionResult> {
+    return previewBells(bellPath ? [bellPath] : [], volume)
+  }
+
+  function previewTask(source: BellSource & { volume?: number }): Promise<ActionResult> {
+    return previewBells(getTaskBells(source), normalizeVolume(source.volume))
+  }
+
+  function testSound(): Promise<ActionResult> {
+    const firstTask = tasks.value.find((task) => getTaskBells(task).length > 0)
+    return previewBell(
+      firstTask ? getTaskBells(firstTask)[0] ?? '' : audioFiles.value[0]?.path || '',
+      firstTask ? normalizeVolume(firstTask.volume) : 1,
+    )
+  }
+
+  function recordPlayLog(params: {
+    task: { id: string; name: string }
+    bells: string[]
+    date: string
+    time: string
+    ok: boolean
+    message?: string
+  }) {
+    playLogs.value = [
+      {
+        id: createTaskId(),
+        taskId: params.task.id,
+        taskName: params.task.name,
+        bell: params.bells[0] ?? '',
+        bells: params.bells,
+        date: params.date,
+        time: params.time,
+        createdAt: new Date().toISOString(),
+        status: (params.ok ? 'played' : 'failed') as PlayLog['status'],
+        ...(params.message ? { message: params.message } : {}),
+      },
+      ...playLogs.value,
+    ].slice(0, 100)
+  }
+
+  type TaskPlayResult =
+    | { ok: true; bells: string[] }
+    | { ok: false; bells: string[]; reason: 'missing' | 'audio'; missing: string[] }
+
+  /** 任务播放的公共流程：解析铃声、按任务音量播放，供手动执行与定时触发复用。 */
+  async function playPlaybackTask(
+    task: BellSource & { id: string; name: string; volume?: number },
+  ): Promise<TaskPlayResult> {
+    const bells = getTaskBells(task)
+    const { files, missing } = resolveTaskBells(bells)
+    if (missing.length) {
+      return { ok: false, bells, reason: 'missing', missing }
     }
     const ok = await audioStore.playTask(
       { id: task.id, name: task.name, bell: bells[0] ?? '', bells },
       files,
       normalizeVolume(task.volume),
     )
-    if (!ok) {
-      return { ok: false, message: '请先启用声音后再执行任务，或检查铃声文件格式是否受支持' }
+    return ok ? { ok: true, bells } : { ok: false, bells, reason: 'audio', missing: [] }
+  }
+
+  async function executeTask(
+    source: BellSource & { id: string; name: string; volume?: number },
+  ): Promise<ActionResult> {
+    const task = tasks.value.find((item) => item.id === source.id) ?? source
+    const result = await playPlaybackTask(task)
+    if (!result.ok) {
+      return {
+        ok: false,
+        message:
+          result.reason === 'missing'
+            ? `找不到铃声文件：${result.missing.join('、')}`
+            : '请先启用声音后再执行任务，或检查铃声文件格式是否受支持',
+      }
     }
     const now = new Date()
-    playLogs.value = [
-      {
-        id: createTaskId(),
-        taskId: task.id,
-        taskName: task.name,
-        bell: bells[0] ?? '',
-        bells,
-        date: formatDate(now),
-        time: formatClock(now),
-        createdAt: now.toISOString(),
-        status: 'played' as const,
-      },
-      ...playLogs.value,
-    ].slice(0, 100)
+    recordPlayLog({
+      task,
+      bells: result.bells,
+      date: formatDate(now),
+      time: formatClock(now),
+      ok: true,
+    })
     return { ok: true, message: `正在执行任务「${task.name}」` }
   }
 
   async function triggerTask(task: BellTask, date: string, clock: string) {
-    const bells = getTaskBells(task)
-    const { files, missing } = resolveTaskBells(bells)
-    let ok = false
-    let message: string | undefined
+    const result = await playPlaybackTask(task)
+    const message = !result.ok
+      ? result.reason === 'missing'
+        ? `找不到铃声文件：${result.missing.join('、')}`
+        : '浏览器尚未启用声音，请点击右上角“启用声音”后重试'
+      : undefined
 
-    if (missing.length) {
-      message = `找不到铃声文件：${missing.join('、')}`
-    } else {
-      ok = await audioStore.playTask(
-        { id: task.id, name: task.name, bell: bells[0] ?? '', bells },
-        files,
-        normalizeVolume(task.volume),
-      )
-      if (!ok) message = '浏览器尚未启用声音，请点击右上角“启用声音”后重试'
-    }
+    recordPlayLog({ task, bells: result.bells, date, time: clock, ok: result.ok, message })
 
-    playLogs.value = [
-      {
-        id: createTaskId(),
-        taskId: task.id,
-        taskName: task.name,
-        bell: bells[0] ?? '',
-        bells,
-        date,
-        time: clock,
-        createdAt: new Date().toISOString(),
-        status: ok ? ('played' as const) : ('failed' as const),
-        ...(message ? { message } : {}),
-      },
-      ...playLogs.value,
-    ].slice(0, 100)
-
-    if (task.weekdays.length === 0 && ok) {
+    if (task.weekdays.length === 0 && result.ok) {
       tasks.value = tasks.value.map((item) =>
         item.id === task.id ? { ...item, lastPlayedDate: date } : item,
       )
@@ -597,10 +667,15 @@ export const useScheduleStore = defineStore('schedule', () => {
     todayWeekday,
     todayDate,
     currentClock,
+    sortedTasks,
     todayTasks,
     todayPlayedCount,
     nextTask,
     resolveBell,
+    getTaskBells,
+    describeBell,
+    describeBells,
+    getTaskUsageCount,
     selectFolder,
     reload,
     disconnect,
@@ -609,11 +684,14 @@ export const useScheduleStore = defineStore('schedule', () => {
     addTask,
     updateTask,
     removeTask,
+    clearTasks,
     setTaskEnabled,
     setTaskVolume,
     uploadAudioFile,
     previewBell,
     previewBells,
+    previewTask,
+    testSound,
     executeTask,
     initialize,
   }
@@ -630,11 +708,13 @@ export const useScheduleStore = defineStore('schedule', () => {
       }
       if (Array.isArray(store.tasks)) {
         store.tasks = (store.tasks as Record<string, unknown>[]).map((task) => {
-          const bells = Array.isArray(task.bells)
-            ? Array.from(new Set(task.bells.filter((item): item is string => typeof item === 'string' && Boolean(item))))
-            : typeof task.bell === 'string' && task.bell
-              ? [task.bell]
-              : []
+          const bells = normalizeBellPaths(
+            Array.isArray(task.bells)
+              ? task.bells
+              : typeof task.bell === 'string'
+                ? [task.bell]
+                : [],
+          )
           return { ...task, bell: bells[0] ?? '', bells }
         })
       }
