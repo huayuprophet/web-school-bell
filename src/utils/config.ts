@@ -99,6 +99,22 @@ export function normalizeVolume(value: unknown): number {
   return Math.min(1, Math.max(0, Math.round(ratio * 100) / 100))
 }
 
+/** 将播放时长归一化为秒数；支持数字或 "10" / "10s" / "10秒"，无效或 <=0 返回 undefined（不限时长）。 */
+export function normalizePlayDuration(value: unknown): number | undefined {
+  let num: number
+  if (typeof value === 'number') {
+    num = value
+  } else if (typeof value === 'string') {
+    const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?|秒)?$/i)
+    if (!match) return undefined
+    num = Number(match[1])
+  } else {
+    return undefined
+  }
+  if (!Number.isFinite(num) || num <= 0) return undefined
+  return Math.round(num * 100) / 100
+}
+
 function firstString(record: Record<string, unknown>, keys: string[]): string {
   for (const key of keys) {
     const value = record[key]
@@ -160,6 +176,13 @@ export function parseConfig(raw: unknown): BellTask[] {
           : true
     const lastPlayedDate = firstString(record, ['lastPlayedDate', 'lastPlayed'])
     const volume = normalizeVolume(record.volume)
+    const durationSeconds = normalizePlayDuration(
+      record.durationSeconds ??
+        record.duration ??
+        record.playDuration ??
+        record.playbackDuration ??
+        record.playSeconds,
+    )
 
     tasks.push({
       id: firstString(record, ['id']) || createTaskId(),
@@ -170,6 +193,7 @@ export function parseConfig(raw: unknown): BellTask[] {
       weekdays,
       enabled,
       volume,
+      ...(durationSeconds !== undefined ? { durationSeconds } : {}),
       ...(lastPlayedDate ? { lastPlayedDate } : {}),
     })
   }
@@ -189,6 +213,9 @@ export function serializeConfig(tasks: BellTask[]): string {
       weekdays: [...task.weekdays].sort((a, b) => a - b),
       enabled: task.enabled,
       volume: normalizeVolume(task.volume),
+      ...(normalizePlayDuration(task.durationSeconds) !== undefined
+        ? { durationSeconds: normalizePlayDuration(task.durationSeconds) }
+        : {}),
       ...(task.lastPlayedDate ? { lastPlayedDate: task.lastPlayedDate } : {}),
     })),
   }

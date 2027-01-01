@@ -21,6 +21,8 @@ export interface BellTask {
   enabled: boolean
   /** 播放音量 0~1，默认 1 */
   volume: number
+  /** 本次任务累计播放时长（秒）；缺省表示播完所有铃声 */
+  durationSeconds?: number
   /** 单次任务最近一次播放日期 YYYY-MM-DD */
   lastPlayedDate?: string
 }
