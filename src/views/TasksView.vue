@@ -33,7 +33,7 @@ const previewing = ref(false)
 const form = reactive<TaskInput>({
   name: '',
   time: '08:00',
-  bell: '',
+  bells: [],
   weekdays: [1, 2, 3, 4, 5],
   enabled: true,
   volume: 1,
@@ -44,11 +44,30 @@ const bellOptions = computed(() => {
     label: entry.path,
     value: entry.path,
   }))
-  if (form.bell && !options.some((item) => item.value === form.bell)) {
-    options.unshift({ label: `${form.bell}（文件缺失）`, value: form.bell })
+  for (const bell of form.bells) {
+    if (!options.some((item) => item.value === bell)) {
+      options.unshift({ label: `${bell}（文件缺失）`, value: bell })
+    }
   }
-  return [{ label: '默认提示音（不指定文件）', value: '' }, ...options]
+  return options
 })
+
+function bellLabel(bell: string): string {
+  return player.resolveBell(bell)?.name ?? bell.split('/').pop() ?? bell
+}
+
+function moveBell(index: number, offset: number) {
+  const target = index + offset
+  if (target < 0 || target >= form.bells.length) return
+  const next = [...form.bells]
+  const [item] = next.splice(index, 1)
+  if (item !== undefined) next.splice(target, 0, item)
+  form.bells = next
+}
+
+function removeBell(index: number) {
+  form.bells = form.bells.filter((_, i) => i !== index)
+}
 
 const columns: DataTableColumns<BellTask> = [
   {
@@ -67,35 +86,40 @@ const columns: DataTableColumns<BellTask> = [
       h('span', { class: 'task-name' }, row.name),
   },
   {
-    title: '铃声文件',
-    key: 'bell',
-    minWidth: 140,
+    title: '铃声文件（按播放顺序）',
+    key: 'bells',
+    minWidth: 160,
     render: (row) => {
-      if (!row.bell) {
+      const bells = row.bells.length ? row.bells : row.bell ? [row.bell] : []
+      if (bells.length === 0) {
         return h(NTag, { size: 'small', bordered: false }, { default: () => '默认提示音' })
       }
-      const entry = player.resolveBell(row.bell)
-      const label = entry?.name ?? row.bell.split('/').pop() ?? row.bell
       return h(
         NTooltip,
         { trigger: 'hover' },
         {
           trigger: () =>
             h(
-              'span',
-              { class: 'bell-cell' },
-              [
-                h(NText, { depth: entry ? 1 : 3 }, { default: () => label }),
-                !entry
-                  ? h(
-                      NTag,
-                      { size: 'tiny', type: 'warning', bordered: false },
-                      { default: () => '缺失' },
-                    )
-                  : null,
-              ],
+              'div',
+              { class: 'bell-cell-list' },
+              bells.map((bell, index) => {
+                const entry = player.resolveBell(bell)
+                return h('span', { key: bell, class: 'bell-cell' }, [
+                  bells.length > 1
+                    ? h('span', { class: 'bell-order' }, { default: () => `${index + 1}.` })
+                    : null,
+                  h(NText, { depth: entry ? 1 : 3 }, { default: () => bellLabel(bell) }),
+                  !entry
+                    ? h(
+                        NTag,
+                        { size: 'tiny', type: 'warning', bordered: false },
+                        { default: () => '缺失' },
+                      )
+                    : null,
+                ])
+              }),
             ),
-          default: () => row.bell,
+          default: () => bells.join('\n'),
         },
       )
     },
@@ -165,7 +189,11 @@ const columns: DataTableColumns<BellTask> = [
         ),
         h(
           NButton,
-          { size: 'tiny', quaternary: true, onClick: () => void handlePreview(row.bell) },
+          {
+            size: 'tiny',
+            quaternary: true,
+            onClick: () => void handlePreview(row.bells.length ? row.bells : row.bell ? [row.bell] : [], row.volume),
+          },
           { default: () => '试听' },
         ),
         h(
@@ -197,7 +225,7 @@ const sortedTasks = computed(() =>
 function resetForm() {
   form.name = ''
   form.time = '08:00'
-  form.bell = scheduleStore.audioFiles[0]?.path ?? ''
+  form.bells = scheduleStore.audioFiles[0]?.path ? [scheduleStore.audioFiles[0].path] : []
   form.weekdays = [1, 2, 3, 4, 5]
   form.enabled = true
   form.volume = 1
@@ -213,7 +241,7 @@ function openEdit(task: BellTask) {
   editingId.value = task.id
   form.name = task.name
   form.time = task.time
-  form.bell = task.bell
+  form.bells = [...(task.bells.length ? task.bells : task.bell ? [task.bell] : [])]
   form.weekdays = [...task.weekdays]
   form.enabled = task.enabled
   form.volume = normalizeVolume(task.volume)
@@ -246,10 +274,16 @@ async function handleDelete(task: BellTask) {
   message[result.ok ? 'success' : 'error'](result.message)
 }
 
-async function handlePreview(bell: string, volume = 1) {
+async function handlePreview(bells: string[], volume = 1) {
   previewing.value = true
   try {
-    await player.preview(bell, volume)
+    if (bells.length === 0) {
+      await player.preview('', volume)
+    } else if (bells.length === 1) {
+      await player.preview(bells[0] ?? '', volume)
+    } else {
+      await player.previewList(bells, volume)
+    }
   } finally {
     previewing.value = false
   }
@@ -402,20 +436,68 @@ async function handleSaveConfigAfterClear() {
         </n-form-item>
 
         <n-form-item label="响铃文件">
-          <n-flex :size="8" style="width: 100%" align="center">
+          <div class="bell-picker">
             <n-select
-              v-model:value="form.bell"
+              v-model:value="form.bells"
               :options="bellOptions"
+              multiple
               filterable
               clearable
-              placeholder="从项目文件夹中选择铃声文件"
-              style="flex: 1"
+              placeholder="从项目文件夹中多选铃声文件"
             />
-            <n-button :loading="previewing" @click="handlePreview(form.bell, form.volume)">试听</n-button>
-          </n-flex>
+            <div v-if="form.bells.length" class="bell-order-list">
+              <div
+                v-for="(bell, index) in form.bells"
+                :key="bell"
+                class="bell-order-row"
+              >
+                <span class="bell-order-index">{{ index + 1 }}</span>
+                <n-text :depth="player.resolveBell(bell) ? 1 : 3" class="bell-order-name">
+                  {{ bellLabel(bell) }}
+                </n-text>
+                <n-tag
+                  v-if="!player.resolveBell(bell)"
+                  size="tiny"
+                  type="warning"
+                  :bordered="false"
+                >
+                  缺失
+                </n-tag>
+                <n-flex :size="2" class="bell-order-actions">
+                  <n-button
+                    size="tiny"
+                    quaternary
+                    :disabled="index === 0"
+                    title="上移"
+                    @click="moveBell(index, -1)"
+                  >
+                    ↑
+                  </n-button>
+                  <n-button
+                    size="tiny"
+                    quaternary
+                    :disabled="index === form.bells.length - 1"
+                    title="下移"
+                    @click="moveBell(index, 1)"
+                  >
+                    ↓
+                  </n-button>
+                  <n-button size="tiny" quaternary type="error" title="移除" @click="removeBell(index)">
+                    ×
+                  </n-button>
+                </n-flex>
+              </div>
+              <n-flex :size="8" align="center" style="margin-top: 8px">
+                <n-button size="tiny" quaternary type="primary" :loading="previewing" @click="handlePreview(form.bells, form.volume)">
+                  按顺序试听
+                </n-button>
+                <n-text depth="3" style="font-size: 12px">使用 ↑ / ↓ 调整播放顺序</n-text>
+              </n-flex>
+            </div>
+          </div>
           <template #feedback>
             <n-text depth="3" style="font-size: 12px">
-              铃声文件来自项目文件夹；留空则使用系统默认提示音
+              可多选铃声并按列表顺序依次播放；不选则使用系统默认提示音
             </n-text>
           </template>
         </n-form-item>
@@ -511,6 +593,68 @@ async function handleSaveConfigAfterClear() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.bell-cell-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bell-order {
+  color: #18a058;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bell-picker {
+  width: 100%;
+}
+
+.bell-order-list {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.bell-order-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.bell-order-row + .bell-order-row {
+  border-top: 1px solid #edf0f4;
+}
+
+.bell-order-index {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #e8f8ee;
+  color: #18a058;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bell-order-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.bell-order-actions {
+  flex: none;
 }
 
 .weekday-tags {
