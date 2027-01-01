@@ -75,7 +75,16 @@ const bellTransferOptions = computed(() =>
   sortedBellFiles.value.map((item) => ({ label: item.path, value: item.path })),
 )
 
+let cachedBellTree: BellTreeOption[] = []
+let cachedBellTreeKey = ''
+
 const bellTreeOptions = computed<BellTreeOption[]>(() => {
+  // 仅当文件列表或缺失铃声变化时重建树数据，避免勾选/排序时数据引用变化导致树展开状态被重置
+  const key = sortedBellFiles.value
+    .map((item) => `${item.path}\u0000${item.name}\u0000${item.missing ? 1 : 0}`)
+    .join('\u0001')
+  if (key === cachedBellTreeKey) return cachedBellTree
+  cachedBellTreeKey = key
   const root: BellTreeOption[] = []
   const dirs = new Map<string, BellTreeOption>()
   for (const item of sortedBellFiles.value) {
@@ -101,6 +110,7 @@ const bellTreeOptions = computed<BellTreeOption[]>(() => {
       missing: item.missing,
     })
   }
+  cachedBellTree = root
   return root
 })
 
