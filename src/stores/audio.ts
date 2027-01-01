@@ -67,14 +67,6 @@ export const useAudioStore = defineStore('audio', () => {
   }
 
   /** 以 AudioContext.currentTime 计时；暂停时 currentTime 停止推进，因此暂停时间不计入时长。 */
-  function beginDurationClock(context: AudioContext, durationSeconds?: number) {
-    setDurationLimit(durationSeconds)
-    if (playbackDuration !== null) {
-      durationStartTime = context.currentTime
-      durationClockStarted = true
-    }
-  }
-
   function ensureDurationClock(context: AudioContext) {
     if (playbackDuration !== null && !durationClockStarted) {
       durationStartTime = context.currentTime
@@ -96,13 +88,12 @@ export const useAudioStore = defineStore('audio', () => {
   function limitSourceDuration(
     context: AudioContext,
     source: AudioScheduledSourceNode,
-    naturalDuration?: number,
+    naturalDuration: number,
   ) {
     const remaining = remainingDuration(context)
     if (remaining === null) return
-    const limit = naturalDuration === undefined ? remaining : Math.min(naturalDuration, remaining)
     try {
-      source.stop(context.currentTime + Math.max(0, limit))
+      source.stop(context.currentTime + Math.min(naturalDuration, remaining))
     } catch {
       // 已停止
     }
@@ -247,7 +238,7 @@ export const useAudioStore = defineStore('audio', () => {
     source.start()
   }
 
-  async function playAudioFile(file: File, durationSeconds?: number): Promise<boolean> {
+  async function playAudioFile(file: File): Promise<boolean> {
     if (!(await unlock())) {
       return false
     }
@@ -265,9 +256,7 @@ export const useAudioStore = defineStore('audio', () => {
       finishPlayback()
       playbackToken += 1
       currentBellIndex.value = 0
-      beginDurationClock(context, durationSeconds)
       startSource(source)
-      limitSourceDuration(context, source, buffer.duration)
       return true
     } catch {
       return false
@@ -299,10 +288,10 @@ export const useAudioStore = defineStore('audio', () => {
     oscillator.stop(now + toneDuration)
   }
 
-  async function playBell(audioFile?: File, volume = 1, durationSeconds?: number): Promise<boolean> {
+  async function playBell(audioFile?: File, volume = 1): Promise<boolean> {
     setVolume(volume)
     if (audioFile) {
-      return playAudioFile(audioFile, durationSeconds)
+      return playAudioFile(audioFile)
     }
     if (!(await unlock())) {
       return false
@@ -316,7 +305,6 @@ export const useAudioStore = defineStore('audio', () => {
     finishPlayback()
     playbackToken += 1
     currentBellIndex.value = 0
-    beginDurationClock(context, durationSeconds)
     playDefaultTone(context)
     return true
   }
@@ -403,7 +391,6 @@ export const useAudioStore = defineStore('audio', () => {
     audioFiles: File[] = [],
     volume = 1,
     task?: Omit<PlaybackTask, 'startedAt'>,
-    durationSeconds?: number,
   ): Promise<boolean> {
     if (!(await unlock())) {
       return false
@@ -417,7 +404,7 @@ export const useAudioStore = defineStore('audio', () => {
     pendingQueue = [...audioFiles]
     queueIndex = 0
     queueStarted = false
-    setDurationLimit(durationSeconds ?? task?.durationSeconds)
+    setDurationLimit(task?.durationSeconds)
     currentBellIndex.value = 0
     if (task) {
       const entry: PlaybackTask = { ...task, startedAt: new Date().toISOString() }
@@ -437,7 +424,7 @@ export const useAudioStore = defineStore('audio', () => {
     audioFiles: File[] = [],
     volume = 1,
   ): Promise<boolean> {
-    return playSequence(audioFiles, volume, task, task.durationSeconds)
+    return playSequence(audioFiles, volume, task)
   }
 
   async function pause(): Promise<boolean> {

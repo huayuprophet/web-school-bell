@@ -478,46 +478,24 @@ export const useScheduleStore = defineStore('schedule', () => {
     return { files, missing }
   }
 
-  /** 统一试听入口：空列表播默认提示音，单文件直接播放，多文件按顺序播放。 */
-  async function previewBells(
-    bellPaths: string[],
-    volume = 1,
-    durationSeconds?: number | null,
-  ): Promise<ActionResult> {
+  /** 试听单个铃声文件；路径为空时播放默认提示音。 */
+  async function previewBell(bellPath: string, volume = 1): Promise<ActionResult> {
     const gain = normalizeVolume(volume)
-    const limit = normalizePlayDuration(durationSeconds)
-    const bells = normalizeBellPaths(bellPaths)
-    const { files, missing } = resolveTaskBells(bells)
+    const bell = normalizePath(bellPath)
+    if (!bell) {
+      const ok = await audioStore.playBell(undefined, gain)
+      return ok
+        ? { ok: true, message: '已播放默认提示音' }
+        : { ok: false, message: '请先启用声音后再试听' }
+    }
+    const { files, missing } = resolveTaskBells([bell])
     if (missing.length) {
       return { ok: false, message: `找不到铃声文件：${missing.join('、')}` }
     }
-    if (bells.length <= 1) {
-      const ok = await audioStore.playBell(files[0], gain, limit)
-      if (!ok) {
-        return {
-          ok: false,
-          message: bells.length
-            ? '请先启用声音后再试听，或检查音频格式是否受支持'
-            : '请先启用声音后再试听',
-        }
-      }
-      return {
-        ok: true,
-        message: bells.length ? `正在试听 ${describeBell(bells[0] ?? '')}` : '已播放默认提示音',
-      }
-    }
-    const ok = await audioStore.playSequence(files, gain, undefined, limit)
+    const ok = await audioStore.playBell(files[0], gain)
     return ok
-      ? { ok: true, message: `正在按顺序试听 ${files.length} 个铃声` }
+      ? { ok: true, message: `正在试听 ${describeBell(bell)}` }
       : { ok: false, message: '请先启用声音后再试听，或检查音频格式是否受支持' }
-  }
-
-  function previewBell(bellPath: string, volume = 1): Promise<ActionResult> {
-    return previewBells(bellPath ? [bellPath] : [], volume)
-  }
-
-  function previewTask(source: BellSource & { volume?: number }): Promise<ActionResult> {
-    return previewBells(getTaskBells(source), normalizeVolume(source.volume), source.durationSeconds)
   }
 
   function testSound(): Promise<ActionResult> {
@@ -720,8 +698,6 @@ export const useScheduleStore = defineStore('schedule', () => {
     setTaskVolume,
     uploadAudioFile,
     previewBell,
-    previewBells,
-    previewTask,
     testSound,
     executeTask,
     initialize,
