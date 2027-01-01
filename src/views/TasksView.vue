@@ -135,18 +135,21 @@ const renderBellTreeLabel: TreeProps['renderLabel'] = ({ option }) => {
   ])
 }
 
-function applyTreeCheckedKeys(keys: Array<string | number>) {
+function applyTreeCheckedKeys(
+  keys: Array<string | number>,
+  onCheck: (value: Array<string | number>) => void,
+) {
   const selected = new Set(keys.map(String))
   const kept = form.bells.filter((bell) => selected.has(bell))
   const added = keys.map(String).filter((key) => !form.bells.includes(key))
-  form.bells = [...kept, ...added]
+  onCheck([...kept, ...added])
 }
 
 function handleTransferUpdate(value: Array<string | number> | null) {
   form.bells = (value ?? []).map(String)
 }
 
-const renderBellSourceList: TransferRenderSourceList = ({ pattern }) =>
+const renderBellSourceList: TransferRenderSourceList = ({ onCheck, pattern }) =>
   h(NTree, {
     data: bellTreeOptions.value,
     checkable: true,
@@ -160,23 +163,23 @@ const renderBellSourceList: TransferRenderSourceList = ({ pattern }) =>
     showIrrelevantNodes: false,
     filter: filterBellTree,
     renderLabel: renderBellTreeLabel,
-    'onUpdate:checkedKeys': (keys: Array<string | number>) => applyTreeCheckedKeys(keys),
+    'onUpdate:checkedKeys': (keys: Array<string | number>) => applyTreeCheckedKeys(keys, onCheck),
   })
 
-function moveBell(index: number, offset: number) {
+function moveBell(bells: string[], index: number, offset: number): string[] {
   const target = index + offset
-  if (target < 0 || target >= form.bells.length) return
-  const next = [...form.bells]
+  if (target < 0 || target >= bells.length) return bells
+  const next = [...bells]
   const [item] = next.splice(index, 1)
   if (item !== undefined) next.splice(target, 0, item)
-  form.bells = next
+  return next
 }
 
-function removeBell(index: number) {
-  form.bells = form.bells.filter((_, i) => i !== index)
+function removeBell(bells: string[], index: number): string[] {
+  return bells.filter((_, i) => i !== index)
 }
 
-const renderBellTargetList: TransferRenderSourceList = () =>
+const renderBellTargetList: TransferRenderSourceList = ({ onCheck }) =>
   form.bells.length
     ? h('div', { class: 'transfer-target-list' }, [
         ...form.bells.map((bell, index) =>
@@ -204,7 +207,7 @@ const renderBellTargetList: TransferRenderSourceList = () =>
                       quaternary: true,
                       disabled: index === 0,
                       title: '上移',
-                      onClick: () => moveBell(index, -1),
+                      onClick: () => onCheck(moveBell(form.bells, index, -1)),
                     },
                     { default: () => '↑' },
                   ),
@@ -215,7 +218,7 @@ const renderBellTargetList: TransferRenderSourceList = () =>
                       quaternary: true,
                       disabled: index === form.bells.length - 1,
                       title: '下移',
-                      onClick: () => moveBell(index, 1),
+                      onClick: () => onCheck(moveBell(form.bells, index, 1)),
                     },
                     { default: () => '↓' },
                   ),
@@ -226,7 +229,7 @@ const renderBellTargetList: TransferRenderSourceList = () =>
                       quaternary: true,
                       type: 'error',
                       title: '移除',
-                      onClick: () => removeBell(index),
+                      onClick: () => onCheck(removeBell(form.bells, index)),
                     },
                     { default: () => '×' },
                   ),
