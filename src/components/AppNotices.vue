@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { useBellPlayer } from '@/composables/useBellPlayer'
+import { useAudioStore } from '@/stores/audio'
 import { useNoticeStore } from '@/stores/notices'
 import { useScheduleStore } from '@/stores/schedule'
 import type { AppNotice, NoticeAction, NoticeActionKey } from '@/stores/notices'
@@ -8,7 +8,7 @@ import type { AppNotice, NoticeAction, NoticeActionKey } from '@/stores/notices'
 const noticeStore = useNoticeStore()
 const { notices } = storeToRefs(noticeStore)
 
-const player = useBellPlayer()
+const audioStore = useAudioStore()
 const scheduleStore = useScheduleStore()
 const pendingAction = ref<NoticeActionKey | null>(null)
 
@@ -35,7 +35,7 @@ async function handleAction(notice: AppNotice, action: NoticeAction) {
 
   pendingAction.value = action.key
   try {
-    await player.enableSound()
+    await audioStore.enableSound()
   } finally {
     pendingAction.value = null
   }

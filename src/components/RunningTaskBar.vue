@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useBellPlayer } from '@/composables/useBellPlayer'
+import { useAudioStore } from '@/stores/audio'
+import { useScheduleStore } from '@/stores/schedule'
 
-const player = useBellPlayer()
+const audioStore = useAudioStore()
+const scheduleStore = useScheduleStore()
 
-const task = computed(() => player.displayTask)
+const task = computed(() => audioStore.displayTask)
 const statusLabel = computed(() => {
   if (!task.value) return '暂无任务'
-  if (player.isPlaying) return '正在运行'
-  if (player.isPaused) return '已暂停'
+  if (audioStore.isPlaying) return '正在运行'
+  if (audioStore.isPaused) return '已暂停'
   return '上次运行'
 })
 const statusType = computed(() => {
-  if (player.isPlaying) return 'success'
-  if (player.isPaused) return 'warning'
+  if (audioStore.isPlaying) return 'success'
+  if (audioStore.isPaused) return 'warning'
   return 'default'
 })
 const startedText = computed(() => {
@@ -24,29 +26,29 @@ const startedText = computed(() => {
 })
 const bellName = computed(() => {
   if (!task.value) return '默认提示音'
-  const bells = task.value.bells?.length ? task.value.bells : task.value.bell ? [task.value.bell] : []
+  const bells = scheduleStore.getTaskBells(task.value)
   if (bells.length === 0) return '默认提示音'
-  const index = Math.min(player.currentBellIndex, bells.length - 1)
-  const name = bells[index]?.split('/').pop() ?? '默认提示音'
+  const index = Math.min(audioStore.currentBellIndex, bells.length - 1)
+  const name = scheduleStore.describeBell(bells[index] ?? '')
   return bells.length > 1 ? `${index + 1}/${bells.length} · ${name}` : name
 })
 
 async function handlePause() {
-  await player.pause()
+  await audioStore.pause()
 }
 
 async function handleResume() {
-  await player.resume()
+  await audioStore.resume()
 }
 
 async function handleStop() {
-  await player.stop()
+  await audioStore.stop()
 }
 
 async function handleExecute() {
-  const current = player.displayTask
+  const current = audioStore.displayTask
   if (!current) return
-  await player.execute(current)
+  await scheduleStore.executeTask(current)
 }
 </script>
 
@@ -66,19 +68,19 @@ async function handleExecute() {
     <n-button-group size="small">
       <n-tooltip trigger="hover">
         <template #trigger>
-          <n-button :disabled="!player.isPlaying" @click="handlePause">暂停</n-button>
+          <n-button :disabled="!audioStore.isPlaying" @click="handlePause">暂停</n-button>
         </template>
         暂停当前铃声
       </n-tooltip>
       <n-tooltip trigger="hover">
         <template #trigger>
-          <n-button :disabled="!player.isPaused" @click="handleResume">继续</n-button>
+          <n-button :disabled="!audioStore.isPaused" @click="handleResume">继续</n-button>
         </template>
         继续播放
       </n-tooltip>
       <n-tooltip trigger="hover">
         <template #trigger>
-          <n-button :disabled="!player.currentTask" @click="handleStop">停止</n-button>
+          <n-button :disabled="!audioStore.currentTask" @click="handleStop">停止</n-button>
         </template>
         停止当前播放
       </n-tooltip>

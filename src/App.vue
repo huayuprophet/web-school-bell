@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
 import type { MenuOption } from 'naive-ui'
-import { useBellPlayer } from '@/composables/useBellPlayer'
+import { useAudioStore } from '@/stores/audio'
 import { useNoticeStore } from '@/stores/notices'
 import { useScheduleStore } from '@/stores/schedule'
 
@@ -10,7 +10,7 @@ const router = useRouter()
 
 const collapsed = ref(false)
 
-const player = useBellPlayer({ silent: true })
+const audioStore = useAudioStore()
 const noticeStore = useNoticeStore()
 const scheduleStore = useScheduleStore()
 const enabling = ref(false)
@@ -19,34 +19,34 @@ onMounted(() => {
   void scheduleStore.initialize()
 })
 
-watch(() => player.status, (value) => noticeStore.syncAudioStatus(value), { immediate: true })
+watch(() => audioStore.status, (value) => noticeStore.syncAudioStatus(value), { immediate: true })
 watch(() => scheduleStore.isReady, (value) => noticeStore.syncFolderStatus(value), { immediate: true })
 
 const soundLabel = computed(() => {
-  if (player.status === 'unsupported') {
+  if (audioStore.status === 'unsupported') {
     return '浏览器不支持音频'
   }
-  return player.status === 'unlocked' ? '声音已启用' : '声音未启用'
+  return audioStore.status === 'unlocked' ? '声音已启用' : '声音未启用'
 })
 
 const soundTagType = computed(() => {
-  if (player.status === 'unlocked') {
+  if (audioStore.status === 'unlocked') {
     return 'success'
   }
-  return player.status === 'unsupported' ? 'default' : 'warning'
+  return audioStore.status === 'unsupported' ? 'default' : 'warning'
 })
 
 async function handleEnableSound() {
   enabling.value = true
   try {
-    await player.enableSound()
+    await audioStore.enableSound()
   } finally {
     enabling.value = false
   }
 }
 
 async function handleTestSound() {
-  await player.testSound()
+  await scheduleStore.testSound()
 }
 
 async function handleSelectFolder() {
@@ -110,7 +110,7 @@ const menuOptions: MenuOption[] = [
                 </n-button>
                 <n-tag :type="soundTagType" :bordered="false">{{ soundLabel }}</n-tag>
                 <n-button
-                  v-if="player.status === 'locked'"
+                  v-if="audioStore.status === 'locked'"
                   type="primary"
                   size="small"
                   :loading="enabling"
@@ -119,7 +119,7 @@ const menuOptions: MenuOption[] = [
                   启用声音
                 </n-button>
                 <n-button
-                  v-else-if="player.status === 'unlocked'"
+                  v-else-if="audioStore.status === 'unlocked'"
                   quaternary
                   size="small"
                   @click="handleTestSound"
