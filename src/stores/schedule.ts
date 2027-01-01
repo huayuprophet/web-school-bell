@@ -13,6 +13,7 @@ import {
   DEFAULT_CONFIG_FILENAME,
   createTaskId,
   formatTime,
+  normalizeLoop,
   normalizePath,
   normalizePlayDuration,
   normalizeVolume,
@@ -44,6 +45,8 @@ export interface TaskInput {
   volume: number
   /** 累计播放时长（秒）；空值表示播完所有铃声 */
   durationSeconds?: number | null
+  /** 循环播放铃声；需与正数播放时长同时设置 */
+  loop?: boolean
 }
 
 export interface ActionResult {
@@ -56,6 +59,7 @@ export interface BellSource {
   bell?: string
   bells?: string[]
   durationSeconds?: number | null
+  loop?: boolean
 }
 
 /** 归一化铃声路径数组：去重、去空、统一路径分隔符。 */
@@ -335,6 +339,9 @@ export const useScheduleStore = defineStore('schedule', () => {
     ) {
       return { ok: false, message: '播放时长需为不小于 0 的秒数' }
     }
+    if (input.loop && normalizePlayDuration(input.durationSeconds) === undefined) {
+      return { ok: false, message: '开启循环播放时必须设置大于 0 的播放时长' }
+    }
     for (const bell of normalizeBellPaths(input.bells)) {
       if (!resolveBell(bell) && !audioFiles.value.some((item) => item.path === bell)) {
         return { ok: false, message: `找不到指定的铃声文件：${bell}` }
@@ -349,6 +356,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     if (!check.ok) return check
     const bells = normalizeBellPaths(input.bells)
     const durationSeconds = normalizePlayDuration(input.durationSeconds)
+    const loop = Boolean(input.loop) && durationSeconds !== undefined
     tasks.value = [
       ...tasks.value,
       {
@@ -361,6 +369,7 @@ export const useScheduleStore = defineStore('schedule', () => {
         enabled: input.enabled,
         volume: normalizeVolume(input.volume),
         ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+        ...(loop ? { loop: true } : {}),
       },
     ]
     return saveConfig()
@@ -376,6 +385,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     if (!current) return { ok: false, message: '任务不存在' }
     const bells = normalizeBellPaths(input.bells)
     const durationSeconds = normalizePlayDuration(input.durationSeconds)
+    const loop = Boolean(input.loop) && durationSeconds !== undefined
     const updated: BellTask = {
       ...current,
       name: input.name.trim(),
@@ -388,6 +398,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       ...(durationSeconds !== undefined
         ? { durationSeconds }
         : { durationSeconds: undefined }),
+      ...(loop ? { loop: true } : { loop: undefined }),
     }
     tasks.value = tasks.value.map((task) => (task.id === id ? updated : task))
     return saveConfig()
@@ -544,6 +555,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       return { ok: false, bells, reason: 'missing', missing }
     }
     const durationSeconds = normalizePlayDuration(task.durationSeconds)
+    const loop = Boolean(task.loop) && durationSeconds !== undefined
     const ok = await audioStore.playTask(
       {
         id: task.id,
@@ -551,6 +563,7 @@ export const useScheduleStore = defineStore('schedule', () => {
         bell: bells[0] ?? '',
         bells,
         ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+        ...(loop ? { loop: true } : {}),
       },
       files,
       normalizeVolume(task.volume),
@@ -562,9 +575,16 @@ export const useScheduleStore = defineStore('schedule', () => {
     source: BellSource & { id: string; name: string; volume?: number },
   ): Promise<ActionResult> {
     const matched = tasks.value.find((item) => item.id === source.id)
-    // 运行栏的上次任务与正在播放任务携带相同配置；即使配置中缺少时长，也继承调用方传入的时长。
+    // 运行栏的上次任务与正在播放任务携带相同配置；配置中存在该任务时以配置为准。
     const task = matched
-      ? { ...matched, durationSeconds: matched.durationSeconds ?? source.durationSeconds }
+      ? {
+          ...matched,
+          durationSeconds: matched.durationSeconds ?? source.durationSeconds,
+          loop:
+            matched.durationSeconds !== undefined
+              ? Boolean(matched.loop)
+              : (matched.loop ?? source.loop),
+        }
       : source
     const result = await playPlaybackTask(task)
     if (!result.ok) {
@@ -716,9 +736,14 @@ export const useScheduleStore = defineStore('schedule', () => {
           const durationSeconds = normalizePlayDuration(
             task.durationSeconds ?? task.duration ?? task.playDuration,
           )
+          const loop =
+            durationSeconds !== undefined &&
+            normalizeLoop(task.loop ?? task.loopPlayback ?? task.repeatLoop)
           const normalized: Record<string, unknown> = { ...task, bell: bells[0] ?? '', bells }
           if (durationSeconds !== undefined) normalized.durationSeconds = durationSeconds
           else delete normalized.durationSeconds
+          if (loop) normalized.loop = true
+          else delete normalized.loop
           return normalized
         })
       }
