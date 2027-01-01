@@ -459,16 +459,16 @@ function handleClearAll() {
         <n-form-item label="播放时长（秒）">
           <n-input-number
             v-model:value="form.durationSeconds"
-            :min="1"
+            :min="0"
             :max="86400"
             :step="1"
-            placeholder="不限（播完所有铃声）"
+            placeholder="0 或留空（播完所有铃声）"
             clearable
             style="width: 240px"
           />
           <template #feedback>
             <n-text depth="3" style="font-size: 12px">
-              多铃声按顺序累计计时，例如设为 10 秒则播到第 10 秒结束；留空表示播完所有铃声
+              多铃声按顺序累计计时，例如设为 10 秒则播到第 10 秒结束；设为 0 或留空表示播完所有铃声
             </n-text>
           </template>
         </n-form-item>
