@@ -13,13 +13,18 @@ import {
   DEFAULT_CONFIG_FILENAME,
   createTaskId,
   formatTime,
-  normalizeLoop,
   normalizePath,
-  normalizePlayDuration,
   normalizeVolume,
   parseConfig,
   serializeConfig,
 } from '@/utils/config'
+import {
+  formatPlaybackDuration,
+  hasPlaybackDuration,
+  isEffectiveLoop,
+  normalizeLoop,
+  normalizePlayDuration,
+} from '@/utils/playback'
 import {
   buildFallbackScan,
   ensurePermission,
@@ -339,7 +344,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     ) {
       return { ok: false, message: '播放时长需为不小于 0 的秒数' }
     }
-    if (input.loop && normalizePlayDuration(input.durationSeconds) === undefined) {
+    if (input.loop && !hasPlaybackDuration(input.durationSeconds)) {
       return { ok: false, message: '开启循环播放时必须设置大于 0 的播放时长' }
     }
     for (const bell of normalizeBellPaths(input.bells)) {
@@ -356,7 +361,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     if (!check.ok) return check
     const bells = normalizeBellPaths(input.bells)
     const durationSeconds = normalizePlayDuration(input.durationSeconds)
-    const loop = Boolean(input.loop) && durationSeconds !== undefined
+    const loop = isEffectiveLoop(input.loop, durationSeconds)
     tasks.value = [
       ...tasks.value,
       {
@@ -385,7 +390,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     if (!current) return { ok: false, message: '任务不存在' }
     const bells = normalizeBellPaths(input.bells)
     const durationSeconds = normalizePlayDuration(input.durationSeconds)
-    const loop = Boolean(input.loop) && durationSeconds !== undefined
+    const loop = isEffectiveLoop(input.loop, durationSeconds)
     const updated: BellTask = {
       ...current,
       name: input.name.trim(),
@@ -467,6 +472,11 @@ export const useScheduleStore = defineStore('schedule', () => {
     const bells = getTaskBells(source)
     if (bells.length === 0) return '默认提示音'
     return bells.map((bell) => resolveBell(bell)?.name || '铃声缺失').join(separator)
+  }
+
+  /** 统一描述任务播放时长；prefix 为 limit 时用于“限 X 秒”的展示场景。 */
+  function describeDuration(source: BellSource, prefix: 'full' | 'limit' = 'full'): string {
+    return formatPlaybackDuration(source, prefix)
   }
 
   function getTaskUsageCount(bellPath: string): number {
@@ -555,7 +565,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       return { ok: false, bells, reason: 'missing', missing }
     }
     const durationSeconds = normalizePlayDuration(task.durationSeconds)
-    const loop = Boolean(task.loop) && durationSeconds !== undefined
+    const loop = isEffectiveLoop(task.loop, durationSeconds)
     const ok = await audioStore.playTask(
       {
         id: task.id,
@@ -695,6 +705,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     getTaskBells,
     describeBell,
     describeBells,
+    describeDuration,
     getTaskUsageCount,
     selectFolder,
     reload,
@@ -736,9 +747,10 @@ export const useScheduleStore = defineStore('schedule', () => {
           const durationSeconds = normalizePlayDuration(
             task.durationSeconds ?? task.duration ?? task.playDuration,
           )
-          const loop =
-            durationSeconds !== undefined &&
-            normalizeLoop(task.loop ?? task.loopPlayback ?? task.repeatLoop)
+          const loop = isEffectiveLoop(
+            task.loop ?? task.loopPlayback ?? task.repeatLoop,
+            durationSeconds,
+          )
           const normalized: Record<string, unknown> = { ...task, bell: bells[0] ?? '', bells }
           if (durationSeconds !== undefined) normalized.durationSeconds = durationSeconds
           else delete normalized.durationSeconds
