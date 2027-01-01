@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useMessage } from 'naive-ui'
+import { useActionMessage } from '@/composables/useActionMessage'
 import { useScheduleStore } from '@/stores/schedule'
 import { isDirectoryPickerSupported } from '@/utils/projectFiles'
 
 const scheduleStore = useScheduleStore()
-const message = useMessage()
+const notify = useActionMessage()
 
 const pickerSupported = isDirectoryPickerSupported()
 const lastSavedText = computed(() =>
@@ -22,6 +22,7 @@ const configSample = `{
       "name": "上课铃",
       "time": "08:00",
       "bell": "bells/class-begin.mp3",
+      "bells": ["bells/class-begin.mp3", "bells/class-over.wav"],
       "weekdays": [1, 2, 3, 4, 5],
       "enabled": true,
       "volume": 0.8
@@ -29,29 +30,25 @@ const configSample = `{
   ]
 }`
 
-async function handleSelectFolder() {
-  const result = await scheduleStore.selectFolder()
-  message[result.ok ? 'success' : 'warning'](result.message)
+function handleSelectFolder() {
+  void notify(scheduleStore.selectFolder())
 }
 
-async function handleReload() {
-  const result = await scheduleStore.reload()
-  message[result.ok ? 'success' : 'warning'](result.message)
+function handleReload() {
+  void notify(scheduleStore.reload())
 }
 
-async function handleSave() {
-  const result = await scheduleStore.saveConfig()
-  message[result.ok ? 'success' : 'error'](result.message)
+function handleSave() {
+  void notify(scheduleStore.saveConfig(), 'error')
 }
 
 function handleExport() {
-  const result = scheduleStore.exportConfig()
-  message[result.ok ? 'success' : 'error'](result.message)
+  notify(scheduleStore.exportConfig(), 'error')
 }
 
 async function handleDisconnect() {
   await scheduleStore.disconnect()
-  message.success('已断开项目文件夹')
+  notify({ ok: true, message: '已断开项目文件夹' })
 }
 </script>
 
@@ -117,7 +114,8 @@ async function handleDisconnect() {
         <n-ul style="margin: 0; padding-left: 20px">
           <li><code>time</code>：播放时间，24 小时制 <code>HH:mm</code></li>
           <li><code>name</code>：任务名称</li>
-          <li><code>bell</code>：响铃文件相对于项目文件夹的路径；留空则使用默认提示音</li>
+          <li><code>bell</code>：首个响铃文件相对于项目文件夹的路径（兼容旧配置），留空则使用默认提示音</li>
+          <li><code>bells</code>：按顺序播放的响铃文件路径数组；留空或 <code>[]</code> 则使用默认提示音</li>
           <li><code>weekdays</code>：重复播放的星期，<code>1</code>=周一 … <code>7</code>=周日；为空数组表示只播放一次</li>
           <li><code>enabled</code>：是否启用该任务</li>
           <li><code>volume</code>：该任务的播放音量，<code>0</code>~<code>1</code>（也支持 <code>0</code>~<code>100</code> 百分比）；缺省为 <code>1</code></li>

@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useMessage } from 'naive-ui'
-import { useBellPlayer } from '@/composables/useBellPlayer'
+import { useActionMessage } from '@/composables/useActionMessage'
 import { useScheduleStore } from '@/stores/schedule'
 import { formatWeekdays } from '@/utils/config'
 
 const scheduleStore = useScheduleStore()
-const player = useBellPlayer()
-const message = useMessage()
+const notify = useActionMessage()
 
 const clockText = computed(() => scheduleStore.currentNow.toLocaleTimeString('zh-CN', { hour12: false }))
 const dateText = computed(() =>
@@ -18,19 +16,6 @@ const dateText = computed(() =>
     weekday: 'long',
   }),
 )
-
-function describeTaskBells(task: { bell: string; bells?: string[] }): string {
-  const bells = task.bells?.length ? task.bells : task.bell ? [task.bell] : []
-  if (bells.length === 0) return '默认提示音'
-  return bells
-    .map((bell) => player.resolveBell(bell)?.name || (bell ? '铃声缺失' : '默认提示音'))
-    .join(' → ')
-}
-
-function describeLogBells(log: { bell: string; bells?: string[] }): string {
-  const bells = log.bells?.length ? log.bells : log.bell ? [log.bell] : []
-  return bells.length ? bells.join(' → ') : '默认提示音'
-}
 
 const todayPlayedTaskIds = computed(
   () =>
@@ -55,9 +40,8 @@ const nextCountdown = computed(() => {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 })
 
-async function handleSelectFolder() {
-  const result = await scheduleStore.selectFolder()
-  message[result.ok ? 'success' : 'warning'](result.message)
+function handleSelectFolder() {
+  void notify(scheduleStore.selectFolder())
 }
 </script>
 
@@ -115,7 +99,7 @@ async function handleSelectFolder() {
               <n-text class="schedule-time">{{ item.time }}</n-text>
               <n-text strong>{{ item.name }}</n-text>
               <n-text depth="3" style="font-size: 12px">
-                {{ describeTaskBells(item) }}
+                {{ scheduleStore.describeBells(item) }}
               </n-text>
             </n-flex>
             <n-flex align="center" :size="12">
@@ -144,7 +128,7 @@ async function handleSelectFolder() {
             <n-flex align="center" :size="12">
               <n-text class="schedule-time">{{ log.date }} {{ log.time }}</n-text>
               <n-text>{{ log.taskName }}</n-text>
-              <n-text depth="3" style="font-size: 12px">{{ describeLogBells(log) }}</n-text>
+              <n-text depth="3" style="font-size: 12px">{{ scheduleStore.getTaskBells(log).join(' → ') || '默认提示音' }}</n-text>
             </n-flex>
             <n-tag :type="log.status === 'played' ? 'success' : 'warning'" size="small" :bordered="false">
               {{ log.status === 'played' ? '播放成功' : log.message || '播放失败' }}

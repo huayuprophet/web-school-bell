@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { h } from 'vue'
-import { NButton, NTag, useMessage } from 'naive-ui'
+import { computed, h, ref } from 'vue'
+import { NButton, NTag } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
-import { useBellPlayer } from '@/composables/useBellPlayer'
+import { useActionMessage } from '@/composables/useActionMessage'
 import { useScheduleStore } from '@/stores/schedule'
 import type { AudioFileEntry } from '@/types/bell'
 
 const scheduleStore = useScheduleStore()
-const player = useBellPlayer()
-const message = useMessage()
+const notify = useActionMessage()
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
 const previewingPath = ref('')
@@ -31,7 +29,7 @@ const columns: DataTableColumns<AudioFileEntry> = [
     key: 'usage',
     width: 110,
     render: (row) => {
-      const count = scheduleStore.tasks.filter((task) => task.bells.includes(row.path) || (!task.bells.length && task.bell === row.path)).length
+      const count = scheduleStore.getTaskUsageCount(row.path)
       return h(
         NTag,
         { size: 'small', bordered: false, type: count ? 'success' : 'default' },
@@ -68,7 +66,7 @@ function formatSize(bytes: number): string {
 async function handlePreview(entry: AudioFileEntry) {
   previewingPath.value = entry.path
   try {
-    await player.preview(entry.path)
+    await notify(scheduleStore.previewBell(entry.path))
   } finally {
     previewingPath.value = ''
   }
@@ -82,17 +80,15 @@ async function handleFilesSelected(event: Event) {
   uploading.value = true
   try {
     for (const file of files) {
-      const result = await scheduleStore.uploadAudioFile(file)
-      message[result.ok ? 'success' : 'error'](result.message)
+      await notify(scheduleStore.uploadAudioFile(file), 'error')
     }
   } finally {
     uploading.value = false
   }
 }
 
-async function handleSelectFolder() {
-  const result = await scheduleStore.selectFolder()
-  message[result.ok ? 'success' : 'warning'](result.message)
+function handleSelectFolder() {
+  void notify(scheduleStore.selectFolder())
 }
 </script>
 
