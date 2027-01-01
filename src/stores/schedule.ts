@@ -14,6 +14,7 @@ import {
   createTaskId,
   formatTime,
   normalizePath,
+  normalizePlayDuration,
   normalizeVolume,
   parseConfig,
   serializeConfig,
@@ -41,6 +42,8 @@ export interface TaskInput {
   weekdays: number[]
   enabled: boolean
   volume: number
+  /** 累计播放时长（秒）；空值表示播完所有铃声 */
+  durationSeconds?: number | null
 }
 
 export interface ActionResult {
@@ -52,6 +55,7 @@ export interface ActionResult {
 export interface BellSource {
   bell?: string
   bells?: string[]
+  durationSeconds?: number | null
 }
 
 /** 归一化铃声路径数组：去重、去空、统一路径分隔符。 */
@@ -327,6 +331,11 @@ export const useScheduleStore = defineStore('schedule', () => {
   function validateTask(input: TaskInput): ActionResult {
     if (!input.name.trim()) return { ok: false, message: '请填写任务名称' }
     if (!formatTime(input.time)) return { ok: false, message: '请填写有效的播放时间' }
+    if (input.durationSeconds !== undefined && input.durationSeconds !== null) {
+      if (normalizePlayDuration(input.durationSeconds) === undefined) {
+        return { ok: false, message: '播放时长需为大于 0 的秒数' }
+      }
+    }
     for (const bell of normalizeBellPaths(input.bells)) {
       if (!resolveBell(bell) && !audioFiles.value.some((item) => item.path === bell)) {
         return { ok: false, message: `找不到指定的铃声文件：${bell}` }
@@ -340,6 +349,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     const check = validateTask(input)
     if (!check.ok) return check
     const bells = normalizeBellPaths(input.bells)
+    const durationSeconds = normalizePlayDuration(input.durationSeconds)
     tasks.value = [
       ...tasks.value,
       {
@@ -351,6 +361,7 @@ export const useScheduleStore = defineStore('schedule', () => {
         weekdays: [...input.weekdays].sort((a, b) => a - b),
         enabled: input.enabled,
         volume: normalizeVolume(input.volume),
+        ...(durationSeconds !== undefined ? { durationSeconds } : {}),
       },
     ]
     return saveConfig()
@@ -365,6 +376,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     const current = tasks.value[index]
     if (!current) return { ok: false, message: '任务不存在' }
     const bells = normalizeBellPaths(input.bells)
+    const durationSeconds = normalizePlayDuration(input.durationSeconds)
     const updated: BellTask = {
       ...current,
       name: input.name.trim(),
@@ -374,6 +386,9 @@ export const useScheduleStore = defineStore('schedule', () => {
       weekdays: [...input.weekdays].sort((a, b) => a - b),
       enabled: input.enabled,
       volume: normalizeVolume(input.volume),
+      ...(durationSeconds !== undefined
+        ? { durationSeconds }
+        : { durationSeconds: undefined }),
     }
     tasks.value = tasks.value.map((task) => (task.id === id ? updated : task))
     return saveConfig()
@@ -464,15 +479,20 @@ export const useScheduleStore = defineStore('schedule', () => {
   }
 
   /** 统一试听入口：空列表播默认提示音，单文件直接播放，多文件按顺序播放。 */
-  async function previewBells(bellPaths: string[], volume = 1): Promise<ActionResult> {
+  async function previewBells(
+    bellPaths: string[],
+    volume = 1,
+    durationSeconds?: number | null,
+  ): Promise<ActionResult> {
     const gain = normalizeVolume(volume)
+    const limit = normalizePlayDuration(durationSeconds)
     const bells = normalizeBellPaths(bellPaths)
     const { files, missing } = resolveTaskBells(bells)
     if (missing.length) {
       return { ok: false, message: `找不到铃声文件：${missing.join('、')}` }
     }
     if (bells.length <= 1) {
-      const ok = await audioStore.playBell(files[0], gain)
+      const ok = await audioStore.playBell(files[0], gain, limit)
       if (!ok) {
         return {
           ok: false,
@@ -486,7 +506,7 @@ export const useScheduleStore = defineStore('schedule', () => {
         message: bells.length ? `正在试听 ${describeBell(bells[0] ?? '')}` : '已播放默认提示音',
       }
     }
-    const ok = await audioStore.playSequence(files, gain)
+    const ok = await audioStore.playSequence(files, gain, undefined, limit)
     return ok
       ? { ok: true, message: `正在按顺序试听 ${files.length} 个铃声` }
       : { ok: false, message: '请先启用声音后再试听，或检查音频格式是否受支持' }
@@ -497,7 +517,7 @@ export const useScheduleStore = defineStore('schedule', () => {
   }
 
   function previewTask(source: BellSource & { volume?: number }): Promise<ActionResult> {
-    return previewBells(getTaskBells(source), normalizeVolume(source.volume))
+    return previewBells(getTaskBells(source), normalizeVolume(source.volume), source.durationSeconds)
   }
 
   function testSound(): Promise<ActionResult> {
@@ -537,7 +557,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     | { ok: true; bells: string[] }
     | { ok: false; bells: string[]; reason: 'missing' | 'audio'; missing: string[] }
 
-  /** 任务播放的公共流程：解析铃声、按任务音量播放，供手动执行与定时触发复用。 */
+  /** 任务播放的公共流程：解析铃声、按任务音量与播放时长播放，供手动执行与定时触发复用。 */
   async function playPlaybackTask(
     task: BellSource & { id: string; name: string; volume?: number },
   ): Promise<TaskPlayResult> {
@@ -546,8 +566,15 @@ export const useScheduleStore = defineStore('schedule', () => {
     if (missing.length) {
       return { ok: false, bells, reason: 'missing', missing }
     }
+    const durationSeconds = normalizePlayDuration(task.durationSeconds)
     const ok = await audioStore.playTask(
-      { id: task.id, name: task.name, bell: bells[0] ?? '', bells },
+      {
+        id: task.id,
+        name: task.name,
+        bell: bells[0] ?? '',
+        bells,
+        ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+      },
       files,
       normalizeVolume(task.volume),
     )
@@ -557,7 +584,11 @@ export const useScheduleStore = defineStore('schedule', () => {
   async function executeTask(
     source: BellSource & { id: string; name: string; volume?: number },
   ): Promise<ActionResult> {
-    const task = tasks.value.find((item) => item.id === source.id) ?? source
+    const matched = tasks.value.find((item) => item.id === source.id)
+    // 运行栏的上次任务与正在播放任务携带相同配置；即使配置中缺少时长，也继承调用方传入的时长。
+    const task = matched
+      ? { ...matched, durationSeconds: matched.durationSeconds ?? source.durationSeconds }
+      : source
     const result = await playPlaybackTask(task)
     if (!result.ok) {
       return {
@@ -715,7 +746,13 @@ export const useScheduleStore = defineStore('schedule', () => {
                 ? [task.bell]
                 : [],
           )
-          return { ...task, bell: bells[0] ?? '', bells }
+          const durationSeconds = normalizePlayDuration(
+            task.durationSeconds ?? task.duration ?? task.playDuration,
+          )
+          const normalized: Record<string, unknown> = { ...task, bell: bells[0] ?? '', bells }
+          if (durationSeconds !== undefined) normalized.durationSeconds = durationSeconds
+          else delete normalized.durationSeconds
+          return normalized
         })
       }
     },
