@@ -26,7 +26,8 @@ const configSample = `{
       "weekdays": [1, 2, 3, 4, 5],
       "enabled": true,
       "volume": 0.8,
-      "durationSeconds": 10
+      "durationSeconds": 10,
+      "loop": true
     }
   ]
 }`
@@ -121,6 +122,7 @@ async function handleDisconnect() {
           <li><code>enabled</code>：是否启用该任务</li>
           <li><code>volume</code>：该任务的播放音量，<code>0</code>~<code>1</code>（也支持 <code>0</code>~<code>100</code> 百分比）；缺省为 <code>1</code></li>
           <li><code>durationSeconds</code>：累计播放时长（秒），多铃声按序累计计时，到达即结束任务；设为 <code>0</code>、缺省或省略表示不限制时长、播完所有铃声（也兼容 <code>duration</code> / <code>playDuration</code>）</li>
+          <li><code>loop</code>：是否循环播放铃声；仅在设置了大于 0 的 <code>durationSeconds</code> 时生效，铃声会重复播放直到达到播放时长（也兼容 <code>loopPlayback</code> / <code>repeatLoop</code>）</li>
         </n-ul>
       </n-flex>
     </n-card>
