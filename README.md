@@ -59,5 +59,5 @@ my-school-bell/
 - `weekdays`：`1`=周一 … `7`=周日；为空数组 `[]` 表示仅播放一次
 - `enabled`：是否启用
 - `volume`：该任务的播放音量，`0`~`1`（也支持 `0`~`100` 百分比）；缺省为 `1`（100%）
-- `durationSeconds`：累计播放时长（秒），按 `bells` 顺序累计计时，达到即结束任务；缺省或省略表示播完所有铃声（也兼容 `duration` / `playDuration` / `playbackDuration` / `playSeconds`，支持 `"10"` / `"10s"` / `"10秒"`）
+- `durationSeconds`：累计播放时长（秒），按 `bells` 顺序累计计时，达到即结束任务；设为 `0`、缺省或省略表示不限制时长、播完所有铃声（也兼容 `duration` / `playDuration` / `playbackDuration` / `playSeconds`，支持 `"10"` / `"10s"` / `"10秒"`）
 - 支持音频格式：mp3 / wav / ogg / m4a / aac / flac / webm / opus（以浏览器解码能力为准）
