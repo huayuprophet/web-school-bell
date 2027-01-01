@@ -32,9 +32,27 @@ const bellName = computed(() => {
   const name = scheduleStore.describeBell(bells[index] ?? '')
   return bells.length > 1 ? `${index + 1}/${bells.length} · ${name}` : name
 })
-const durationText = computed(() =>
-  task.value?.durationSeconds ? ` · 限 ${task.value.durationSeconds} 秒` : '',
-)
+const durationText = computed(() => {
+  const current = task.value
+  if (!current?.durationSeconds) return ''
+  return current.loop
+    ? ` · 限 ${current.durationSeconds} 秒（循环）`
+    : ` · 限 ${current.durationSeconds} 秒`
+})
+const endTimeText = computed(() => {
+  if (!audioStore.currentTask) return ''
+  const now = scheduleStore.currentNow
+  const endAt = audioStore.getPlaybackEndAt(now.getTime())
+  if (!endAt) return ''
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const clock = `${pad(endAt.getHours())}:${pad(endAt.getMinutes())}:${pad(endAt.getSeconds())}`
+  const sameDay =
+    endAt.getFullYear() === now.getFullYear() &&
+    endAt.getMonth() === now.getMonth() &&
+    endAt.getDate() === now.getDate()
+  const datePrefix = sameDay ? '' : `${pad(endAt.getMonth() + 1)}-${pad(endAt.getDate())} `
+  return `${datePrefix}${clock}`
+})
 
 async function handlePause() {
   await audioStore.pause()
@@ -65,6 +83,9 @@ async function handleExecute() {
       </n-text>
       <n-text v-if="task" depth="3" class="task-meta">
         {{ startedText }} · {{ bellName }}{{ durationText }}
+      </n-text>
+      <n-text v-if="endTimeText" depth="2" class="task-meta task-end-time">
+        {{ audioStore.isPaused ? '暂停中 · 预计结束' : '结束时间' }} {{ endTimeText }}
       </n-text>
     </div>
 
@@ -147,5 +168,10 @@ async function handleExecute() {
   white-space: nowrap;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.task-end-time {
+  flex: none;
+  color: #18a058;
 }
 </style>
