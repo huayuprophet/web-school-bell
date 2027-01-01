@@ -12,6 +12,8 @@ export interface PlaybackTask {
   bells: string[]
   /** 累计播放时长（秒）；缺省表示播完所有铃声 */
   durationSeconds?: number
+  /** 循环播放铃声；仅在设置播放时长时生效，避免无限循环 */
+  loop?: boolean
   startedAt: string
 }
 
@@ -24,6 +26,8 @@ const AudioContextClass: AudioContextConstructor | undefined =
       (window as Window & { webkitAudioContext?: AudioContextConstructor }).webkitAudioContext)
 
 const STATUS_CHECK_INTERVAL = 3000
+/** 默认提示音单次播放时长（秒） */
+const DEFAULT_TONE_DURATION = 1.5
 
 export const useAudioStore = defineStore('audio', () => {
   const status = ref<AudioPermissionStatus>(AudioContextClass ? 'locked' : 'unsupported')
@@ -32,6 +36,13 @@ export const useAudioStore = defineStore('audio', () => {
   const currentTask = ref<PlaybackTask | null>(null)
   const lastTask = ref<PlaybackTask | null>(null)
   const currentBellIndex = ref(0)
+  /** 当前任务所有铃声的总时长（秒）；null 表示仍在解析中 */
+  const bellTotalDuration = ref<number | null>(null)
+  /** 当前播放实际开始时的墙上时间（毫秒） */
+  const playbackStartedAtMs = ref<number | null>(null)
+  /** 累计暂停时长（毫秒），用于修正结束时间显示 */
+  const pausedTotalMs = ref(0)
+  const pausedAtMs = ref<number | null>(null)
 
   let audioContext: AudioContext | null = null
   let pendingUnlock: Promise<boolean> | null = null
@@ -40,44 +51,145 @@ export const useAudioStore = defineStore('audio', () => {
   let outputGain: GainNode | null = null
   let playbackToken = 0
   let pendingQueue: File[] = []
+  let decodedQueue: (AudioBuffer | null | undefined)[] = []
+  let decodePromises: Promise<AudioBuffer | null>[] = []
   let queueIndex = 0
   let queueStarted = false
+  let cyclePlayed = false
+  /** 是否循环播放；仅在设置了播放时长时生效 */
+  let loopPlayback = false
   /** 累计播放时长（秒）；null 表示不限时长，播完所有铃声为止 */
   let playbackDuration: number | null = null
-  let durationStartTime = 0
+  let durationTimeout: ReturnType<typeof setTimeout> | null = null
+  /** 已累计的有效播放秒数（不含暂停期间） */
+  let elapsedDuration = 0
+  /** 当前这段连续播放开始时 AudioContext.currentTime 的值 */
+  let durationRunStart = 0
   let durationClockStarted = false
+  let durationPaused = false
+  /** 当前音源计划停止的 AudioContext 时间，用于恢复播放时按剩余时长重新安排 */
+  let activeSourceStopAt: number | null = null
+  let pausedAtClock = 0
 
   const displayTask = computed(() => currentTask.value ?? lastTask.value)
   const isPlaying = computed(() => playbackState.value === 'playing')
   const isPaused = computed(() => playbackState.value === 'paused')
+  /** 当前任务本次播放预计持续的有效播放秒数（不含暂停），用于计算结束时间 */
+  const effectiveDurationSeconds = computed<number | null>(() => {
+    const task = currentTask.value
+    if (!task) return null
+    const limit = normalizePlayDuration(task.durationSeconds) ?? null
+    // 循环播放受播放时长严格限制
+    if (task.loop && limit !== null) return limit
+    const natural = bellTotalDuration.value
+    if (natural === null) return limit
+    return limit !== null ? Math.min(limit, natural) : natural
+  })
+
+  function getPlaybackEndAt(nowMs = Date.now()): Date | null {
+    const task = currentTask.value
+    if (!task) return null
+    const total = effectiveDurationSeconds.value
+    if (total === null) return null
+    const startedAt = playbackStartedAtMs.value ?? Date.parse(task.startedAt)
+    if (Number.isNaN(startedAt)) return null
+    let paused = pausedTotalMs.value
+    if (playbackState.value === 'paused' && pausedAtMs.value !== null) {
+      paused += Math.max(0, nowMs - pausedAtMs.value)
+    }
+    return new Date(startedAt + total * 1000 + paused)
+  }
+
+  function clearDurationTimeout() {
+    if (durationTimeout !== null) {
+      clearTimeout(durationTimeout)
+      durationTimeout = null
+    }
+  }
+
+  /** 到点严格结束播放：停止当前音源并结束整个任务 */
+  function finishAtDuration() {
+    clearDurationTimeout()
+    playbackToken += 1
+    stopActiveSource()
+    finishPlayback()
+  }
+
+  function scheduleDurationTimeout(context: AudioContext) {
+    clearDurationTimeout()
+    if (
+      playbackDuration === null ||
+      !durationClockStarted ||
+      durationPaused ||
+      playbackState.value !== 'playing'
+    ) {
+      return
+    }
+    const remaining = remainingDuration(context)
+    if (remaining === null) return
+    durationTimeout = setTimeout(() => {
+      durationTimeout = null
+      if (playbackState.value !== 'playing' || playbackDuration === null) return
+      if (reachedDuration(context)) {
+        finishAtDuration()
+      } else {
+        scheduleDurationTimeout(context)
+      }
+    }, Math.max(0, remaining * 1000))
+  }
 
   function finishPlayback() {
+    clearDurationTimeout()
     playbackState.value = 'idle'
     currentTask.value = null
     pendingQueue = []
+    decodedQueue = []
+    decodePromises = []
     queueIndex = 0
     queueStarted = false
+    cyclePlayed = false
+    loopPlayback = false
     playbackDuration = null
+    elapsedDuration = 0
+    durationRunStart = 0
     durationClockStarted = false
+    durationPaused = false
+    activeSourceStopAt = null
+    pausedAtClock = 0
+    bellTotalDuration.value = null
+    playbackStartedAtMs.value = null
+    pausedTotalMs.value = 0
+    pausedAtMs.value = null
   }
 
   function setDurationLimit(durationSeconds?: number) {
     playbackDuration = normalizePlayDuration(durationSeconds) ?? null
+    elapsedDuration = 0
+    durationRunStart = 0
     durationClockStarted = false
+    durationPaused = false
+    activeSourceStopAt = null
+    pausedAtClock = 0
   }
 
-  /** 以 AudioContext.currentTime 计时；暂停时 currentTime 停止推进，因此暂停时间不计入时长。 */
+  /** 以 AudioContext.currentTime 计时；暂停时冻结已播放秒数，恢复后从剩余时长继续计时。 */
   function ensureDurationClock(context: AudioContext) {
     if (playbackDuration !== null && !durationClockStarted) {
-      durationStartTime = context.currentTime
+      elapsedDuration = 0
+      durationRunStart = context.currentTime
       durationClockStarted = true
+      durationPaused = false
+      scheduleDurationTimeout(context)
     }
   }
 
   function remainingDuration(context: AudioContext): number | null {
     if (playbackDuration === null) return null
     if (!durationClockStarted) return playbackDuration
-    return Math.max(0, playbackDuration - (context.currentTime - durationStartTime))
+    const elapsed = durationPaused
+      ? elapsedDuration
+      : elapsedDuration + Math.max(0, context.currentTime - durationRunStart)
+    return Math.max(0, playbackDuration - elapsed)
   }
 
   function reachedDuration(context: AudioContext): boolean {
@@ -93,7 +205,9 @@ export const useAudioStore = defineStore('audio', () => {
     const remaining = remainingDuration(context)
     if (remaining === null) return
     try {
-      source.stop(context.currentTime + Math.min(naturalDuration, remaining))
+      const stopAt = context.currentTime + Math.min(naturalDuration, remaining)
+      source.stop(stopAt)
+      if (activeSource === source) activeSourceStopAt = stopAt
     } catch {
       // 已停止
     }
@@ -214,6 +328,7 @@ export const useAudioStore = defineStore('audio', () => {
       activeSource.disconnect()
       activeSource = null
     }
+    activeSourceStopAt = null
   }
 
   function stopCurrent() {
@@ -270,8 +385,8 @@ export const useAudioStore = defineStore('audio', () => {
       return
     }
     const now = context.currentTime
-    const scale = remaining === null ? 1 : Math.min(1, remaining / 1.5)
-    const toneDuration = 1.5 * scale
+    const scale = remaining === null ? 1 : Math.min(1, remaining / DEFAULT_TONE_DURATION)
+    const toneDuration = DEFAULT_TONE_DURATION * scale
     const oscillator = context.createOscillator()
     const gain = context.createGain()
 
@@ -286,6 +401,7 @@ export const useAudioStore = defineStore('audio', () => {
     gain.connect(getOutputGain(context))
     startSource(oscillator, onEnded)
     oscillator.stop(now + toneDuration)
+    if (activeSource === oscillator) activeSourceStopAt = now + toneDuration
   }
 
   async function playBell(audioFile?: File, volume = 1): Promise<boolean> {
@@ -309,30 +425,38 @@ export const useAudioStore = defineStore('audio', () => {
     return true
   }
 
+  function startBuffer(
+    context: AudioContext,
+    token: number,
+    buffer: AudioBuffer,
+    index: number,
+  ) {
+    const source = context.createBufferSource()
+    source.buffer = buffer
+    source.connect(getOutputGain(context))
+    currentBellIndex.value = index
+    if (!queueStarted) {
+      playbackStartedAtMs.value = Date.now()
+    }
+    queueStarted = true
+    cyclePlayed = true
+    ensureDurationClock(context)
+    startSource(source, () => {
+      if (token !== playbackToken) return
+      if (reachedDuration(context)) {
+        currentBellIndex.value = index
+        finishPlayback()
+      } else {
+        void playQueueItem(context, token)
+      }
+    })
+    limitSourceDuration(context, source, buffer.duration)
+  }
+
   function playQueueItem(context: AudioContext, token: number): Promise<boolean> {
     return new Promise((resolve) => {
       if (token !== playbackToken) {
         resolve(false)
-        return
-      }
-      if (queueIndex >= pendingQueue.length) {
-        if (queueStarted) {
-          // 保留最后一个已播放铃声的下标，供运行栏展示上次运行进度。
-          currentBellIndex.value = Math.max(0, queueIndex - 1)
-          finishPlayback()
-          resolve(true)
-        } else if (pendingQueue.length === 0) {
-          // 任务未配置铃声时播放默认提示音，属于一次成功的播放。
-          currentBellIndex.value = 0
-          ensureDurationClock(context)
-          playDefaultTone(context, () => {
-            if (token === playbackToken) finishPlayback()
-          })
-          resolve(true)
-        } else {
-          // 队列中的铃声全部解码失败，按失败处理。
-          resolve(false)
-        }
         return
       }
       if (reachedDuration(context)) {
@@ -342,48 +466,83 @@ export const useAudioStore = defineStore('audio', () => {
         resolve(true)
         return
       }
-      const file = pendingQueue[queueIndex]
-      queueIndex += 1
+      if (pendingQueue.length === 0) {
+        // 任务未配置铃声时播放默认提示音；循环模式下重复播放直到达到播放时长。
+        currentBellIndex.value = 0
+        if (!queueStarted) {
+          playbackStartedAtMs.value = Date.now()
+        }
+        ensureDurationClock(context)
+        queueStarted = true
+        cyclePlayed = true
+        playDefaultTone(context, () => {
+          if (token !== playbackToken) return
+          if (!loopPlayback || reachedDuration(context)) {
+            finishPlayback()
+          } else {
+            void playQueueItem(context, token)
+          }
+        })
+        resolve(true)
+        return
+      }
+      if (queueIndex >= pendingQueue.length) {
+        if (loopPlayback && cyclePlayed) {
+          // 一轮铃声播完后从头循环，持续到播放时长结束。
+          queueIndex = 0
+          cyclePlayed = false
+        } else {
+          // 非循环模式播完所有铃声即结束；循环模式下整轮都无法解码也按失败结束，避免无限重试。
+          if (!loopPlayback || !queueStarted) {
+            currentBellIndex.value = Math.max(0, queueIndex - 1)
+          }
+          const started = queueStarted
+          finishPlayback()
+          resolve(started)
+          return
+        }
+      }
+      const index = queueIndex
+      const file = pendingQueue[index]
+      queueIndex = index + 1
       if (!file) {
         resolve(playQueueItem(context, token))
         return
       }
-      file
-        .arrayBuffer()
-        .then((data) => context.decodeAudioData(data))
-        .then((buffer) => {
-          if (token !== playbackToken) {
-            resolve(false)
-            return
-          }
-          if (reachedDuration(context)) {
-            currentBellIndex.value = Math.max(0, queueIndex - 2)
-            finishPlayback()
-            resolve(true)
-            return
-          }
-          const source = context.createBufferSource()
-          source.buffer = buffer
-          source.connect(getOutputGain(context))
-          currentBellIndex.value = queueIndex - 1
-          queueStarted = true
-          ensureDurationClock(context)
-          startSource(source, () => {
-            if (token !== playbackToken) return
-            if (reachedDuration(context)) {
-              currentBellIndex.value = Math.max(0, queueIndex - 1)
-              finishPlayback()
-            } else {
-              void playQueueItem(context, token)
-            }
-          })
-          limitSourceDuration(context, source, buffer.duration)
+      const cached = decodedQueue[index]
+      if (cached !== undefined) {
+        if (cached) {
+          startBuffer(context, token, cached, index)
           resolve(true)
-        })
-        .catch(() => {
+        } else {
+          resolve(playQueueItem(context, token))
+        }
+        return
+      }
+      const decoding = decodePromises[index]
+      if (!decoding) {
+        resolve(playQueueItem(context, token))
+        return
+      }
+      decoding.then((buffer) => {
+        if (token !== playbackToken) {
+          resolve(false)
+          return
+        }
+        if (!buffer) {
           // 跳过无法解码的铃声，继续播放队列中的下一个
           resolve(playQueueItem(context, token))
-        })
+          return
+        }
+        if (reachedDuration(context)) {
+          currentBellIndex.value = Math.max(0, index)
+          finishPlayback()
+          resolve(true)
+          return
+        }
+        startBuffer(context, token, buffer, index)
+        resolve(true)
+      })
     })
   }
 
@@ -401,10 +560,18 @@ export const useAudioStore = defineStore('audio', () => {
     }
     setVolume(volume)
     const token = ++playbackToken
+    clearDurationTimeout()
     pendingQueue = [...audioFiles]
+    decodedQueue = new Array(pendingQueue.length).fill(undefined)
     queueIndex = 0
     queueStarted = false
+    cyclePlayed = false
     setDurationLimit(task?.durationSeconds)
+    // 未设置播放时长时强制关闭循环，防止无限循环播放。
+    loopPlayback = Boolean(task?.loop) && playbackDuration !== null
+    pausedTotalMs.value = 0
+    pausedAtMs.value = null
+    playbackStartedAtMs.value = null
     currentBellIndex.value = 0
     if (task) {
       const entry: PlaybackTask = { ...task, startedAt: new Date().toISOString() }
@@ -412,6 +579,39 @@ export const useAudioStore = defineStore('audio', () => {
       lastTask.value = entry
     }
     playbackState.value = 'playing'
+    // 预先并行解码所有铃声：播放顺序循环时可直接复用，同时尽快得到铃声总时长用于计算结束时间。
+    const sessionLength = pendingQueue.length
+    if (sessionLength === 0) {
+      bellTotalDuration.value = DEFAULT_TONE_DURATION
+      decodePromises = []
+    } else {
+      bellTotalDuration.value = null
+      let settled = 0
+      let total = 0
+      decodePromises = pendingQueue.map((file, index) => {
+        const promise = file
+          .arrayBuffer()
+          .then((data) => context.decodeAudioData(data))
+          .then((buffer) => {
+            if (token === playbackToken) {
+              decodedQueue[index] = buffer
+            }
+            return buffer
+          })
+          .catch(() => null)
+          .then((buffer) => {
+            if (token === playbackToken) {
+              settled += 1
+              if (buffer) total += buffer.duration
+              if (settled === sessionLength) {
+                bellTotalDuration.value = total
+              }
+            }
+            return buffer
+          })
+        return promise
+      })
+    }
     const started = await playQueueItem(context, token)
     if (!started && token === playbackToken) {
       finishPlayback()
@@ -431,11 +631,20 @@ export const useAudioStore = defineStore('audio', () => {
     if (playbackState.value !== 'playing') return false
     const context = audioContext
     if (!context || context.state !== 'running') return false
+    const pauseClock = context.currentTime
+    clearDurationTimeout()
     try {
       await context.suspend()
+      if (durationClockStarted && !durationPaused) {
+        elapsedDuration += Math.max(0, pauseClock - durationRunStart)
+        durationPaused = true
+      }
+      pausedAtClock = pauseClock
+      pausedAtMs.value = Date.now()
       playbackState.value = 'paused'
       return true
     } catch {
+      scheduleDurationTimeout(context)
       return false
     }
   }
@@ -446,7 +655,28 @@ export const useAudioStore = defineStore('audio', () => {
     if (!context) return false
     try {
       await context.resume()
+      const now = context.currentTime
+      if (durationPaused) {
+        durationRunStart = now
+        durationPaused = false
+      }
+      if (pausedAtMs.value !== null) {
+        pausedTotalMs.value += Math.max(0, Date.now() - pausedAtMs.value)
+        pausedAtMs.value = null
+      }
+      // 暂停期间不计入播放时长：重新安排当前音源的停止时刻，保证剩余时长从恢复后继续计算。
+      if (activeSource && activeSourceStopAt !== null) {
+        const leftover = Math.max(0, activeSourceStopAt - pausedAtClock)
+        const stopAt = now + leftover
+        try {
+          activeSource.stop(stopAt)
+          activeSourceStopAt = stopAt
+        } catch {
+          // 已停止
+        }
+      }
       playbackState.value = 'playing'
+      scheduleDurationTimeout(context)
       return true
     } catch {
       return false
@@ -488,6 +718,8 @@ export const useAudioStore = defineStore('audio', () => {
     displayTask,
     isPlaying,
     isPaused,
+    effectiveDurationSeconds,
+    getPlaybackEndAt,
     unlock,
     enableSound,
     playBell,
