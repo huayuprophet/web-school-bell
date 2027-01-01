@@ -22,7 +22,14 @@ const startedText = computed(() => {
   if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 })
-const bellName = computed(() => task.value?.bell.split('/').pop() ?? '默认提示音')
+const bellName = computed(() => {
+  if (!task.value) return '默认提示音'
+  const bells = task.value.bells?.length ? task.value.bells : task.value.bell ? [task.value.bell] : []
+  if (bells.length === 0) return '默认提示音'
+  const index = Math.min(player.currentBellIndex, bells.length - 1)
+  const name = bells[index]?.split('/').pop() ?? '默认提示音'
+  return bells.length > 1 ? `${index + 1}/${bells.length} · ${name}` : name
+})
 
 async function handlePause() {
   await player.pause()

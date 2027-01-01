@@ -31,7 +31,7 @@ const columns: DataTableColumns<AudioFileEntry> = [
     key: 'usage',
     width: 110,
     render: (row) => {
-      const count = scheduleStore.tasks.filter((task) => task.bell === row.path).length
+      const count = scheduleStore.tasks.filter((task) => task.bells.includes(row.path) || (!task.bells.length && task.bell === row.path)).length
       return h(
         NTag,
         { size: 'small', bordered: false, type: count ? 'success' : 'default' },
