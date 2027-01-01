@@ -137,6 +137,18 @@ export function parseConfig(raw: unknown): BellTask[] {
     const bell = normalizePath(
       firstString(record, ['bell', 'bellFile', 'ringtone', 'file', 'audio', 'sound']),
     )
+    const rawBells = record.bells ?? record.bellFiles ?? record.ringtones
+    const bells = Array.isArray(rawBells)
+      ? Array.from(
+          new Set(
+            rawBells
+              .map((item) => (typeof item === 'string' ? normalizePath(item) : ''))
+              .filter(Boolean),
+          ),
+        )
+      : bell
+        ? [bell]
+        : []
     const weekdays = normalizeWeekdays(
       record.weekdays ?? record.repeatDays ?? record.days ?? record.repeat ?? record.weekday,
     )
@@ -153,7 +165,8 @@ export function parseConfig(raw: unknown): BellTask[] {
       id: firstString(record, ['id']) || createTaskId(),
       name,
       time,
-      bell,
+      bell: bells[0] ?? '',
+      bells,
       weekdays,
       enabled,
       volume,
@@ -171,7 +184,8 @@ export function serializeConfig(tasks: BellTask[]): string {
       id: task.id,
       name: task.name,
       time: task.time,
-      bell: task.bell,
+      bell: task.bells[0] ?? '',
+      bells: [...task.bells],
       weekdays: [...task.weekdays].sort((a, b) => a - b),
       enabled: task.enabled,
       volume: normalizeVolume(task.volume),

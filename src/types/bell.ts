@@ -12,7 +12,10 @@ export interface BellTask {
   id: string
   name: string
   time: string
+  /** 首个铃声路径，兼容旧配置；实际播放以 bells 为准 */
   bell: string
+  /** 按播放顺序排列的铃声路径列表；为空表示默认提示音 */
+  bells: string[]
   /** 1=周一 ... 7=周日；为空表示单次播放（不重复） */
   weekdays: number[]
   enabled: boolean
@@ -52,6 +55,8 @@ export interface PlayLog {
   time: string
   /** 实际播放发生时的 ISO 时间戳，用于区分真实播放记录 */
   createdAt: string
+  /** 本次播放按顺序排列的铃声路径，兼容旧记录时取 bell */
+  bells?: string[]
   status: 'played' | 'failed'
   message?: string
 }
