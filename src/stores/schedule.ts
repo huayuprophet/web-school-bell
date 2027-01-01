@@ -331,10 +331,13 @@ export const useScheduleStore = defineStore('schedule', () => {
   function validateTask(input: TaskInput): ActionResult {
     if (!input.name.trim()) return { ok: false, message: '请填写任务名称' }
     if (!formatTime(input.time)) return { ok: false, message: '请填写有效的播放时间' }
-    if (input.durationSeconds !== undefined && input.durationSeconds !== null) {
-      if (normalizePlayDuration(input.durationSeconds) === undefined) {
-        return { ok: false, message: '播放时长需为大于 0 的秒数' }
-      }
+    if (
+      input.durationSeconds !== undefined &&
+      input.durationSeconds !== null &&
+      input.durationSeconds !== 0 &&
+      normalizePlayDuration(input.durationSeconds) === undefined
+    ) {
+      return { ok: false, message: '播放时长需为不小于 0 的秒数' }
     }
     for (const bell of normalizeBellPaths(input.bells)) {
       if (!resolveBell(bell) && !audioFiles.value.some((item) => item.path === bell)) {
