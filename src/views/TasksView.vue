@@ -13,7 +13,7 @@ import type { DataTableColumns } from 'naive-ui'
 import TaskVolumeControl from '@/components/TaskVolumeControl.vue'
 import { useActionMessage } from '@/composables/useActionMessage'
 import { useScheduleStore } from '@/stores/schedule'
-import type { BellSource, TaskInput } from '@/stores/schedule'
+import type { TaskInput } from '@/stores/schedule'
 import { WEEKDAYS } from '@/types/bell'
 import type { BellTask } from '@/types/bell'
 import { formatWeekdays, normalizeVolume } from '@/utils/config'
@@ -25,7 +25,6 @@ const dialog = useDialog()
 const showModal = ref(false)
 const editingId = ref<string | null>(null)
 const submitting = ref(false)
-const previewing = ref(false)
 
 const form = reactive<TaskInput>({
   name: '',
@@ -182,22 +181,13 @@ const columns: DataTableColumns<BellTask> = [
   {
     title: '操作',
     key: 'actions',
-    width: 200,
+    width: 165,
     render: (row) =>
       h('div', { class: 'row-actions' }, [
         h(
           NButton,
           { size: 'tiny', quaternary: true, type: 'primary', onClick: () => void notify(scheduleStore.executeTask(row)) },
           { default: () => '执行' },
-        ),
-        h(
-          NButton,
-          {
-            size: 'tiny',
-            quaternary: true,
-            onClick: () => void handlePreview(row),
-          },
-          { default: () => '试听' },
         ),
         h(
           NButton,
@@ -268,15 +258,6 @@ async function handleSubmit() {
 
 async function handleDelete(task: BellTask) {
   await notify(scheduleStore.removeTask(task.id), 'error')
-}
-
-async function handlePreview(source: BellSource & { volume?: number }) {
-  previewing.value = true
-  try {
-    await notify(scheduleStore.previewTask(source))
-  } finally {
-    previewing.value = false
-  }
 }
 
 function handleSaveConfig() {
@@ -463,12 +444,9 @@ function handleClearAll() {
                   </n-button>
                 </n-flex>
               </div>
-              <n-flex :size="8" align="center" style="margin-top: 8px">
-                <n-button size="tiny" quaternary type="primary" :loading="previewing" @click="handlePreview(form)">
-                  按顺序试听
-                </n-button>
-                <n-text depth="3" style="font-size: 12px">使用 ↑ / ↓ 调整播放顺序</n-text>
-              </n-flex>
+              <n-text depth="3" style="display: block; margin-top: 8px; font-size: 12px">
+                使用 ↑ / ↓ 调整播放顺序
+              </n-text>
             </div>
           </div>
           <template #feedback>
