@@ -174,7 +174,6 @@ export function parseConfig(raw: unknown): BellTask[] {
         : typeof record.active === 'boolean'
           ? record.active
           : true
-    const lastPlayedDate = firstString(record, ['lastPlayedDate', 'lastPlayed'])
     const volume = normalizeVolume(record.volume)
     const durationSeconds = normalizePlayDuration(
       record.durationSeconds ??
@@ -194,7 +193,6 @@ export function parseConfig(raw: unknown): BellTask[] {
       enabled,
       volume,
       ...(durationSeconds !== undefined ? { durationSeconds } : {}),
-      ...(lastPlayedDate ? { lastPlayedDate } : {}),
     })
   }
 
@@ -216,14 +214,13 @@ export function serializeConfig(tasks: BellTask[]): string {
       ...(normalizePlayDuration(task.durationSeconds) !== undefined
         ? { durationSeconds: normalizePlayDuration(task.durationSeconds) }
         : {}),
-      ...(task.lastPlayedDate ? { lastPlayedDate: task.lastPlayedDate } : {}),
     })),
   }
   return `${JSON.stringify(config, null, 2)}\n`
 }
 
 export function formatWeekdays(weekdays: number[]): string {
-  if (weekdays.length === 0) return '单次播放'
+  if (weekdays.length === 0) return '仅手动播放'
   if (weekdays.length === 7) return '每天'
   return [...weekdays]
     .sort((a, b) => a - b)

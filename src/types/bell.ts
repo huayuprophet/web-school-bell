@@ -16,15 +16,13 @@ export interface BellTask {
   bell: string
   /** 按播放顺序排列的铃声路径列表；为空表示默认提示音 */
   bells: string[]
-  /** 1=周一 ... 7=周日；为空表示单次播放（不重复） */
+  /** 1=周一 ... 7=周日；为空表示不自动播放，仅手动执行 */
   weekdays: number[]
   enabled: boolean
   /** 播放音量 0~1，默认 1 */
   volume: number
   /** 本次任务累计播放时长（秒）；缺省表示播完所有铃声 */
   durationSeconds?: number
-  /** 单次任务最近一次播放日期 YYYY-MM-DD */
-  lastPlayedDate?: string
 }
 
 export interface ProjectConfig {

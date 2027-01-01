@@ -142,13 +142,9 @@ export const useScheduleStore = defineStore('schedule', () => {
   )
 
   const todayTasks = computed(() =>
-    sortedTasks.value.filter((task) => {
-      if (!task.enabled) return false
-      if (task.weekdays.length === 0) {
-        return task.lastPlayedDate !== todayDate.value
-      }
-      return task.weekdays.includes(todayWeekday.value)
-    }),
+    sortedTasks.value.filter(
+      (task) => task.enabled && task.weekdays.includes(todayWeekday.value),
+    ),
   )
 
   const todayPlayedCount = computed(
@@ -601,13 +597,6 @@ export const useScheduleStore = defineStore('schedule', () => {
 
     recordPlayLog({ task, bells: result.bells, date, time: clock, ok: result.ok, message })
 
-    if (task.weekdays.length === 0 && result.ok) {
-      tasks.value = tasks.value.map((item) =>
-        item.id === task.id ? { ...item, lastPlayedDate: date } : item,
-      )
-      await saveConfig()
-    }
-
     if (message) {
       noticeStore.pushNotice({
         type: 'warning',
@@ -626,8 +615,7 @@ export const useScheduleStore = defineStore('schedule', () => {
 
     for (const task of tasks.value) {
       if (!task.enabled || task.time !== clock) continue
-      if (task.weekdays.length > 0 && !task.weekdays.includes(weekday)) continue
-      if (task.weekdays.length === 0 && task.lastPlayedDate === date) continue
+      if (!task.weekdays.includes(weekday)) continue
 
       const key = `${task.id}|${date}|${clock}`
       if (triggeredKeys.has(key)) continue
