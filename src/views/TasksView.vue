@@ -23,7 +23,8 @@ import { useScheduleStore } from '@/stores/schedule'
 import type { TaskInput } from '@/stores/schedule'
 import { WEEKDAYS } from '@/types/bell'
 import type { BellTask } from '@/types/bell'
-import { formatWeekdays, normalizePath, normalizePlayDuration, normalizeVolume } from '@/utils/config'
+import { formatWeekdays, normalizePath, normalizeVolume } from '@/utils/config'
+import { hasPlaybackDuration, isEffectiveLoop } from '@/utils/playback'
 
 interface BellTreeOption extends TreeOption {
   key: string
@@ -53,7 +54,7 @@ const form = reactive<TaskInput>({
   loop: false,
 })
 
-const loopAvailable = computed(() => normalizePlayDuration(form.durationSeconds) !== undefined)
+const loopAvailable = computed(() => hasPlaybackDuration(form.durationSeconds))
 
 // 未设置有效播放时长时自动关闭循环播放，防止永久循环。
 watch(loopAvailable, (available) => {
@@ -344,17 +345,12 @@ const columns: DataTableColumns<BellTask> = [
     title: '播放时长',
     key: 'durationSeconds',
     width: 100,
-    render: (row) => {
-      const duration = normalizePlayDuration(row.durationSeconds)
-      if (duration === undefined) {
-        return h(NText, { depth: 3, class: 'task-duration' }, { default: () => '完整播放' })
-      }
-      return h(
+    render: (row) =>
+      h(
         NText,
-        { depth: 1, class: 'task-duration' },
-        { default: () => (row.loop ? `${duration} 秒（循环）` : `${duration} 秒`) },
-      )
-    },
+        { depth: hasPlaybackDuration(row.durationSeconds) ? 1 : 3, class: 'task-duration' },
+        { default: () => scheduleStore.describeDuration(row) },
+      ),
   },
   {
     title: '音量',
@@ -434,7 +430,7 @@ function openEdit(task: BellTask) {
   form.enabled = task.enabled
   form.volume = normalizeVolume(task.volume)
   form.durationSeconds = task.durationSeconds ?? null
-  form.loop = Boolean(task.loop) && normalizePlayDuration(task.durationSeconds) !== undefined
+  form.loop = isEffectiveLoop(task.loop, task.durationSeconds)
   showModal.value = true
 }
 

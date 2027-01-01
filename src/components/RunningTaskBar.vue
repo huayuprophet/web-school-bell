@@ -33,11 +33,8 @@ const bellName = computed(() => {
   return bells.length > 1 ? `${index + 1}/${bells.length} · ${name}` : name
 })
 const durationText = computed(() => {
-  const current = task.value
-  if (!current?.durationSeconds) return ''
-  return current.loop
-    ? ` · 限 ${current.durationSeconds} 秒（循环）`
-    : ` · 限 ${current.durationSeconds} 秒`
+  const limit = scheduleStore.describeDuration(task.value ?? {}, 'limit')
+  return limit ? ` · ${limit}` : ''
 })
 const endTimeText = computed(() => {
   if (!audioStore.currentTask) return ''
