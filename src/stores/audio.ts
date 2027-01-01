@@ -47,9 +47,9 @@ export const useAudioStore = defineStore('audio', () => {
   function finishPlayback() {
     playbackState.value = 'idle'
     currentTask.value = null
-    currentBellIndex.value = 0
     pendingQueue = []
     queueIndex = 0
+    queueStarted = false
   }
 
   function getOutputGain(context: AudioContext): GainNode {
@@ -107,7 +107,19 @@ export const useAudioStore = defineStore('audio', () => {
       return false
     }
     if (status.value === 'unlocked') {
-      return true
+      // 暂停播放会挂起 AudioContext；再次播放前需恢复，否则新任务会静默卡住。
+      const context = getAudioContext()
+      if (!context) return false
+      if (context.state === 'suspended') {
+        // 先取消被暂停的队列，避免恢复 AudioContext 时旧铃声与新铃声同时发声。
+        stopCurrent()
+        try {
+          await context.resume()
+        } catch {
+          return false
+        }
+      }
+      return context.state === 'running'
     }
     if (pendingUnlock) {
       return pendingUnlock
@@ -196,6 +208,7 @@ export const useAudioStore = defineStore('audio', () => {
       source.connect(getOutputGain(context))
       finishPlayback()
       playbackToken += 1
+      currentBellIndex.value = 0
       startSource(source)
       return true
     } catch {
@@ -237,6 +250,7 @@ export const useAudioStore = defineStore('audio', () => {
 
     finishPlayback()
     playbackToken += 1
+    currentBellIndex.value = 0
     playDefaultTone(context)
     return true
   }
@@ -249,14 +263,21 @@ export const useAudioStore = defineStore('audio', () => {
       }
       if (queueIndex >= pendingQueue.length) {
         if (queueStarted) {
+          // 保留最后一个已播放铃声的下标，供运行栏展示上次运行进度。
+          currentBellIndex.value = Math.max(0, queueIndex - 1)
           finishPlayback()
-        } else {
+          resolve(true)
+        } else if (pendingQueue.length === 0) {
+          // 任务未配置铃声时播放默认提示音，属于一次成功的播放。
           currentBellIndex.value = 0
           playDefaultTone(context, () => {
             if (token === playbackToken) finishPlayback()
           })
+          resolve(true)
+        } else {
+          // 队列中的铃声全部解码失败，按失败处理。
+          resolve(false)
         }
-        resolve(queueStarted)
         return
       }
       const file = pendingQueue[queueIndex]
@@ -362,9 +383,9 @@ export const useAudioStore = defineStore('audio', () => {
     if (audioContext?.state === 'suspended') {
       await audioContext.resume().catch(() => undefined)
     }
-    finishPlayback()
     return true
   }
+
 
   /** 设置当前播放音量（用于单次播放及播放中实时调整，不持久化） */
   function setVolume(value: number) {
@@ -398,6 +419,6 @@ export const useAudioStore = defineStore('audio', () => {
 }, {
   persist: {
     key: 'web-school-bell:audio',
-    pick: ['lastTask'],
+    pick: ['lastTask', 'currentBellIndex'],
   },
 })
