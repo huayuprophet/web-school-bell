@@ -9,6 +9,7 @@ export interface BellTaskSource {
   id: string
   name: string
   bell: string
+  bells?: string[]
 }
 
 /** 统一的铃声操作入口，供各页面/组件复用，与具体视图解耦。 */
@@ -21,6 +22,7 @@ export function useBellPlayer(options: { silent?: boolean } = {}) {
   const status = computed(() => audioStore.status)
   const playbackState = computed(() => audioStore.playbackState)
   const currentTask = computed(() => audioStore.currentTask)
+  const currentBellIndex = computed(() => audioStore.currentBellIndex)
   const displayTask = computed(() => audioStore.displayTask)
   const isPlaying = computed(() => audioStore.isPlaying)
   const isPaused = computed(() => audioStore.isPaused)
@@ -48,6 +50,11 @@ export function useBellPlayer(options: { silent?: boolean } = {}) {
   /** 试听指定的铃声文件（留空播放默认提示音），可指定试听音量。 */
   function preview(bellPath: string, volume?: number): Promise<ActionResult> {
     return scheduleStore.previewBell(bellPath, volume).then((result) => notify(result))
+  }
+
+  /** 按顺序试听多个铃声文件。 */
+  function previewList(bellPaths: string[], volume?: number): Promise<ActionResult> {
+    return scheduleStore.previewBells(bellPaths, volume).then((result) => notify(result))
   }
 
   /** 试听当前项目的代表性铃声（首个任务铃声 / 首个音频文件 / 默认提示音）。 */
@@ -81,12 +88,14 @@ export function useBellPlayer(options: { silent?: boolean } = {}) {
     status,
     playbackState,
     currentTask,
+    currentBellIndex,
     displayTask,
     isPlaying,
     isPaused,
     resolveBell,
     enableSound,
     preview,
+    previewList,
     testSound,
     execute,
     pause,
