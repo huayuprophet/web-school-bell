@@ -34,6 +34,7 @@ const form = reactive<TaskInput>({
   weekdays: [1, 2, 3, 4, 5],
   enabled: true,
   volume: 1,
+  durationSeconds: null,
 })
 
 const bellOptions = computed(() => {
@@ -149,6 +150,17 @@ const columns: DataTableColumns<BellTask> = [
     },
   },
   {
+    title: '播放时长',
+    key: 'durationSeconds',
+    width: 100,
+    render: (row) =>
+      h(
+        NText,
+        { depth: row.durationSeconds ? 1 : 3, class: 'task-duration' },
+        { default: () => (row.durationSeconds ? `${row.durationSeconds} 秒` : '完整播放') },
+      ),
+  },
+  {
     title: '音量',
     key: 'volume',
     width: 100,
@@ -216,6 +228,7 @@ function resetForm() {
   form.weekdays = [1, 2, 3, 4, 5]
   form.enabled = true
   form.volume = 1
+  form.durationSeconds = null
 }
 
 function openCreate() {
@@ -232,6 +245,7 @@ function openEdit(task: BellTask) {
   form.weekdays = [...task.weekdays]
   form.enabled = task.enabled
   form.volume = normalizeVolume(task.volume)
+  form.durationSeconds = task.durationSeconds ?? null
   showModal.value = true
 }
 
@@ -363,7 +377,7 @@ function handleClearAll() {
         :single-line="false"
         :row-key="(row: BellTask) => row.id"
         :pagination="{ pageSize: 20, showSizePicker: true, pageSizes: [10, 20, 50] }"
-        :scroll-x="960"
+        :scroll-x="1060"
       >
         <template #empty>
           <n-empty description="暂无播放任务，点击右上角「添加任务」创建">
@@ -464,6 +478,23 @@ function handleClearAll() {
           </template>
         </n-form-item>
 
+        <n-form-item label="播放时长（秒）">
+          <n-input-number
+            v-model:value="form.durationSeconds"
+            :min="1"
+            :max="86400"
+            :step="1"
+            placeholder="不限（播完所有铃声）"
+            clearable
+            style="width: 240px"
+          />
+          <template #feedback>
+            <n-text depth="3" style="font-size: 12px">
+              多铃声按顺序累计计时，例如设为 10 秒则播到第 10 秒结束；留空表示播完所有铃声
+            </n-text>
+          </template>
+        </n-form-item>
+
         <n-form-item label="响铃音量">
           <n-flex :size="12" align="center" style="width: 100%">
             <n-slider
@@ -549,6 +580,10 @@ function handleClearAll() {
 
 .task-name {
   font-weight: 500;
+}
+
+.task-duration {
+  font-variant-numeric: tabular-nums;
 }
 
 .bell-cell {
