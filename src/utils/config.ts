@@ -1,4 +1,11 @@
 import type { BellTask, ProjectConfig } from '@/types/bell'
+import {
+  isEffectiveLoop,
+  normalizeLoop,
+  normalizePlayDuration,
+} from '@/utils/playback'
+
+export { normalizeLoop, normalizePlayDuration }
 
 export const AUDIO_EXTENSIONS = [
   'mp3',
@@ -99,33 +106,6 @@ export function normalizeVolume(value: unknown): number {
   return Math.min(1, Math.max(0, Math.round(ratio * 100) / 100))
 }
 
-/** 将播放时长归一化为秒数；支持数字或 "10" / "10s" / "10秒"，无效或 <=0 返回 undefined（不限时长）。 */
-export function normalizePlayDuration(value: unknown): number | undefined {
-  let num: number
-  if (typeof value === 'number') {
-    num = value
-  } else if (typeof value === 'string') {
-    const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?|秒)?$/i)
-    if (!match) return undefined
-    num = Number(match[1])
-  } else {
-    return undefined
-  }
-  if (!Number.isFinite(num) || num <= 0) return undefined
-  return Math.round(num * 100) / 100
-}
-
-/** 归一化循环播放开关；仅接受 true / 1 等明确开启的值。 */
-export function normalizeLoop(value: unknown): boolean {
-  if (typeof value === 'boolean') return value
-  if (typeof value === 'number') return value === 1
-  if (typeof value === 'string') {
-    const text = value.trim().toLowerCase()
-    return text === 'true' || text === '1' || text === 'yes'
-  }
-  return false
-}
-
 function firstString(record: Record<string, unknown>, keys: string[]): string {
   for (const key of keys) {
     const value = record[key]
@@ -194,9 +174,10 @@ export function parseConfig(raw: unknown): BellTask[] {
         record.playSeconds,
     )
 
-    const loop =
-      durationSeconds !== undefined &&
-      normalizeLoop(record.loop ?? record.loopPlayback ?? record.repeatLoop)
+    const loop = isEffectiveLoop(
+      record.loop ?? record.loopPlayback ?? record.repeatLoop,
+      durationSeconds,
+    )
 
     tasks.push({
       id: firstString(record, ['id']) || createTaskId(),
@@ -220,7 +201,7 @@ export function serializeConfig(tasks: BellTask[]): string {
     version: CONFIG_VERSION,
     tasks: tasks.map((task) => {
       const durationSeconds = normalizePlayDuration(task.durationSeconds)
-      const loop = durationSeconds !== undefined && normalizeLoop(task.loop)
+      const loop = isEffectiveLoop(task.loop, durationSeconds)
       return {
         id: task.id,
         name: task.name,
