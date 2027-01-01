@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
-import { h } from 'vue'
+import { computed, h, reactive, ref } from 'vue'
 import {
   NButton,
   NPopconfirm,
@@ -9,20 +8,18 @@ import {
   NText,
   NTooltip,
   useDialog,
-  useMessage,
 } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import TaskVolumeControl from '@/components/TaskVolumeControl.vue'
-import { useBellPlayer } from '@/composables/useBellPlayer'
+import { useActionMessage } from '@/composables/useActionMessage'
 import { useScheduleStore } from '@/stores/schedule'
-import type { TaskInput } from '@/stores/schedule'
+import type { BellSource, TaskInput } from '@/stores/schedule'
 import { WEEKDAYS } from '@/types/bell'
 import type { BellTask } from '@/types/bell'
 import { formatWeekdays, normalizeVolume } from '@/utils/config'
 
 const scheduleStore = useScheduleStore()
-const player = useBellPlayer()
-const message = useMessage()
+const notify = useActionMessage()
 const dialog = useDialog()
 
 const showModal = ref(false)
@@ -51,10 +48,6 @@ const bellOptions = computed(() => {
   }
   return options
 })
-
-function bellLabel(bell: string): string {
-  return player.resolveBell(bell)?.name ?? bell.split('/').pop() ?? bell
-}
 
 function moveBell(index: number, offset: number) {
   const target = index + offset
@@ -90,7 +83,7 @@ const columns: DataTableColumns<BellTask> = [
     key: 'bells',
     minWidth: 160,
     render: (row) => {
-      const bells = row.bells.length ? row.bells : row.bell ? [row.bell] : []
+      const bells = scheduleStore.getTaskBells(row)
       if (bells.length === 0) {
         return h(NTag, { size: 'small', bordered: false }, { default: () => '默认提示音' })
       }
@@ -103,12 +96,12 @@ const columns: DataTableColumns<BellTask> = [
               'div',
               { class: 'bell-cell-list' },
               bells.map((bell, index) => {
-                const entry = player.resolveBell(bell)
+                const entry = scheduleStore.resolveBell(bell)
                 return h('span', { key: bell, class: 'bell-cell' }, [
                   bells.length > 1
                     ? h('span', { class: 'bell-order' }, { default: () => `${index + 1}.` })
                     : null,
-                  h(NText, { depth: entry ? 1 : 3 }, { default: () => bellLabel(bell) }),
+                  h(NText, { depth: entry ? 1 : 3 }, { default: () => scheduleStore.describeBell(bell) }),
                   !entry
                     ? h(
                         NTag,
@@ -170,9 +163,7 @@ const columns: DataTableColumns<BellTask> = [
         size: 'small',
         value: row.enabled,
         'onUpdate:value': (value: boolean) => {
-          void scheduleStore.setTaskEnabled(row.id, value).then((result) => {
-            message[result.ok ? 'success' : 'error'](result.message)
-          })
+          void notify(scheduleStore.setTaskEnabled(row.id, value), 'error')
         },
       }),
   },
@@ -184,7 +175,7 @@ const columns: DataTableColumns<BellTask> = [
       h('div', { class: 'row-actions' }, [
         h(
           NButton,
-          { size: 'tiny', quaternary: true, type: 'primary', onClick: () => void handleExecute(row) },
+          { size: 'tiny', quaternary: true, type: 'primary', onClick: () => void notify(scheduleStore.executeTask(row)) },
           { default: () => '执行' },
         ),
         h(
@@ -192,7 +183,7 @@ const columns: DataTableColumns<BellTask> = [
           {
             size: 'tiny',
             quaternary: true,
-            onClick: () => void handlePreview(row.bells.length ? row.bells : row.bell ? [row.bell] : [], row.volume),
+            onClick: () => void handlePreview(row),
           },
           { default: () => '试听' },
         ),
@@ -218,10 +209,6 @@ const columns: DataTableColumns<BellTask> = [
   },
 ]
 
-const sortedTasks = computed(() =>
-  [...scheduleStore.tasks].sort((a, b) => a.time.localeCompare(b.time) || a.name.localeCompare(b.name, 'zh-CN')),
-)
-
 function resetForm() {
   form.name = ''
   form.time = '08:00'
@@ -241,7 +228,7 @@ function openEdit(task: BellTask) {
   editingId.value = task.id
   form.name = task.name
   form.time = task.time
-  form.bells = [...(task.bells.length ? task.bells : task.bell ? [task.bell] : [])]
+  form.bells = scheduleStore.getTaskBells(task)
   form.weekdays = [...task.weekdays]
   form.enabled = task.enabled
   form.volume = normalizeVolume(task.volume)
@@ -258,59 +245,40 @@ async function handleSubmit() {
     const result = editingId.value
       ? await scheduleStore.updateTask(editingId.value, { ...form, weekdays: [...form.weekdays] })
       : await scheduleStore.addTask({ ...form, weekdays: [...form.weekdays] })
-    if (result.ok) {
-      message.success(result.message)
-      showModal.value = false
-    } else {
-      message.error(result.message)
-    }
+    notify(result, 'error')
+    if (result.ok) showModal.value = false
   } finally {
     submitting.value = false
   }
 }
 
 async function handleDelete(task: BellTask) {
-  const result = await scheduleStore.removeTask(task.id)
-  message[result.ok ? 'success' : 'error'](result.message)
+  await notify(scheduleStore.removeTask(task.id), 'error')
 }
 
-async function handlePreview(bells: string[], volume = 1) {
+async function handlePreview(source: BellSource & { volume?: number }) {
   previewing.value = true
   try {
-    if (bells.length === 0) {
-      await player.preview('', volume)
-    } else if (bells.length === 1) {
-      await player.preview(bells[0] ?? '', volume)
-    } else {
-      await player.previewList(bells, volume)
-    }
+    await notify(scheduleStore.previewTask(source))
   } finally {
     previewing.value = false
   }
 }
 
-async function handleExecute(task: BellTask) {
-  await player.execute(task)
+function handleSaveConfig() {
+  void notify(scheduleStore.saveConfig(), 'error')
 }
 
-async function handleSaveConfig() {
-  const result = await scheduleStore.saveConfig()
-  message[result.ok ? 'success' : 'error'](result.message)
+function handleSelectFolder() {
+  void notify(scheduleStore.selectFolder())
 }
 
-async function handleSelectFolder() {
-  const result = await scheduleStore.selectFolder()
-  message[result.ok ? 'success' : 'warning'](result.message)
-}
-
-async function handleReload() {
-  const result = await scheduleStore.reload()
-  message[result.ok ? 'success' : 'warning'](result.message)
+function handleReload() {
+  void notify(scheduleStore.reload())
 }
 
 function handleExport() {
-  const result = scheduleStore.exportConfig()
-  message[result.ok ? 'success' : 'error'](result.message)
+  notify(scheduleStore.exportConfig(), 'error')
 }
 
 function handleClearAll() {
@@ -319,14 +287,8 @@ function handleClearAll() {
     content: '确定要清空所有播放任务并保存配置吗？',
     positiveText: '确定清空',
     negativeText: '取消',
-    onPositiveClick: () => void handleSaveConfigAfterClear(),
+    onPositiveClick: () => void notify(scheduleStore.clearTasks(), 'error'),
   })
-}
-
-async function handleSaveConfigAfterClear() {
-  scheduleStore.tasks = []
-  const result = await scheduleStore.saveConfig()
-  message[result.ok ? 'success' : 'error'](result.message)
 }
 </script>
 
@@ -372,7 +334,7 @@ async function handleSaveConfigAfterClear() {
       <template #header>
         <n-flex align="center" :size="10">
           <span>任务列表</span>
-          <n-tag :bordered="false" size="small">共 {{ sortedTasks.length }} 项</n-tag>
+          <n-tag :bordered="false" size="small">共 {{ scheduleStore.sortedTasks.length }} 项</n-tag>
         </n-flex>
       </template>
       <template #header-extra>
@@ -381,7 +343,7 @@ async function handleSaveConfigAfterClear() {
             {{ formatWeekdays([1, 2, 3, 4, 5, 6, 7]) }}可逐日勾选；全不选表示仅播放一次
           </n-text>
           <n-popconfirm
-            v-if="sortedTasks.length"
+            v-if="scheduleStore.sortedTasks.length"
             positive-text="确定"
             negative-text="取消"
             @positive-click="handleClearAll"
@@ -396,7 +358,7 @@ async function handleSaveConfigAfterClear() {
 
       <n-data-table
         :columns="columns"
-        :data="sortedTasks"
+        :data="scheduleStore.sortedTasks"
         :bordered="false"
         :single-line="false"
         :row-key="(row: BellTask) => row.id"
@@ -452,11 +414,11 @@ async function handleSaveConfigAfterClear() {
                 class="bell-order-row"
               >
                 <span class="bell-order-index">{{ index + 1 }}</span>
-                <n-text :depth="player.resolveBell(bell) ? 1 : 3" class="bell-order-name">
-                  {{ bellLabel(bell) }}
+                <n-text :depth="scheduleStore.resolveBell(bell) ? 1 : 3" class="bell-order-name">
+                  {{ scheduleStore.describeBell(bell) }}
                 </n-text>
                 <n-tag
-                  v-if="!player.resolveBell(bell)"
+                  v-if="!scheduleStore.resolveBell(bell)"
                   size="tiny"
                   type="warning"
                   :bordered="false"
@@ -488,7 +450,7 @@ async function handleSaveConfigAfterClear() {
                 </n-flex>
               </div>
               <n-flex :size="8" align="center" style="margin-top: 8px">
-                <n-button size="tiny" quaternary type="primary" :loading="previewing" @click="handlePreview(form.bells, form.volume)">
+                <n-button size="tiny" quaternary type="primary" :loading="previewing" @click="handlePreview(form)">
                   按顺序试听
                 </n-button>
                 <n-text depth="3" style="font-size: 12px">使用 ↑ / ↓ 调整播放顺序</n-text>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useMessage } from 'naive-ui'
+import { useActionMessage } from '@/composables/useActionMessage'
 import { useScheduleStore } from '@/stores/schedule'
 import type { BellTask } from '@/types/bell'
 import { normalizeVolume } from '@/utils/config'
@@ -10,7 +10,7 @@ const props = defineProps<{
 }>()
 
 const scheduleStore = useScheduleStore()
-const message = useMessage()
+const notify = useActionMessage()
 
 const localVolume = ref(normalizeVolume(props.task.volume))
 const dragging = ref(false)
@@ -33,7 +33,7 @@ function cancelPendingSave() {
 async function persist(value: number) {
   if (normalizeVolume(value) === normalizeVolume(props.task.volume)) return
   const result = await scheduleStore.setTaskVolume(props.task.id, value)
-  if (!result.ok) message.error(result.message)
+  if (!result.ok) notify(result, 'error')
 }
 
 function handleUpdate(value: number) {
