@@ -32,6 +32,9 @@ const bellName = computed(() => {
   const name = scheduleStore.describeBell(bells[index] ?? '')
   return bells.length > 1 ? `${index + 1}/${bells.length} · ${name}` : name
 })
+const durationText = computed(() =>
+  task.value?.durationSeconds ? ` · 限 ${task.value.durationSeconds} 秒` : '',
+)
 
 async function handlePause() {
   await audioStore.pause()
@@ -61,7 +64,7 @@ async function handleExecute() {
         {{ task ? task.name : '尚无运行记录' }}
       </n-text>
       <n-text v-if="task" depth="3" class="task-meta">
-        {{ startedText }} · {{ bellName }}
+        {{ startedText }} · {{ bellName }}{{ durationText }}
       </n-text>
     </div>
 

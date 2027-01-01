@@ -99,7 +99,7 @@ function handleSelectFolder() {
               <n-text class="schedule-time">{{ item.time }}</n-text>
               <n-text strong>{{ item.name }}</n-text>
               <n-text depth="3" style="font-size: 12px">
-                {{ scheduleStore.describeBells(item) }}
+                {{ scheduleStore.describeBells(item) }}{{ item.durationSeconds ? ` · 限 ${item.durationSeconds} 秒` : '' }}
               </n-text>
             </n-flex>
             <n-flex align="center" :size="12">
