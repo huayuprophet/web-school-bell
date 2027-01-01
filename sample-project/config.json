@@ -6,8 +6,20 @@
       "name": "示例铃声（30秒）",
       "time": "08:00",
       "bell": "bells/sample-30s.mp3",
-      "weekdays": [1, 2, 3, 4, 5, 6, 7],
-      "enabled": true
+      "bells": [
+        "bells/sample-30s.mp3"
+      ],
+      "weekdays": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "enabled": true,
+      "volume": 1
     }
   ]
 }
