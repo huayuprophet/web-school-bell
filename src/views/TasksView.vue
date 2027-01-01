@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, reactive, ref } from 'vue'
+import { computed, h, reactive, ref, watch } from 'vue'
 import {
   NButton,
   NEmpty,
@@ -23,7 +23,7 @@ import { useScheduleStore } from '@/stores/schedule'
 import type { TaskInput } from '@/stores/schedule'
 import { WEEKDAYS } from '@/types/bell'
 import type { BellTask } from '@/types/bell'
-import { formatWeekdays, normalizePath, normalizeVolume } from '@/utils/config'
+import { formatWeekdays, normalizePath, normalizePlayDuration, normalizeVolume } from '@/utils/config'
 
 interface BellTreeOption extends TreeOption {
   key: string
@@ -50,6 +50,14 @@ const form = reactive<TaskInput>({
   enabled: true,
   volume: 1,
   durationSeconds: null,
+  loop: false,
+})
+
+const loopAvailable = computed(() => normalizePlayDuration(form.durationSeconds) !== undefined)
+
+// 未设置有效播放时长时自动关闭循环播放，防止永久循环。
+watch(loopAvailable, (available) => {
+  if (!available) form.loop = false
 })
 
 const bellFileMap = computed(() => {
@@ -336,12 +344,17 @@ const columns: DataTableColumns<BellTask> = [
     title: '播放时长',
     key: 'durationSeconds',
     width: 100,
-    render: (row) =>
-      h(
+    render: (row) => {
+      const duration = normalizePlayDuration(row.durationSeconds)
+      if (duration === undefined) {
+        return h(NText, { depth: 3, class: 'task-duration' }, { default: () => '完整播放' })
+      }
+      return h(
         NText,
-        { depth: row.durationSeconds ? 1 : 3, class: 'task-duration' },
-        { default: () => (row.durationSeconds ? `${row.durationSeconds} 秒` : '完整播放') },
-      ),
+        { depth: 1, class: 'task-duration' },
+        { default: () => (row.loop ? `${duration} 秒（循环）` : `${duration} 秒`) },
+      )
+    },
   },
   {
     title: '音量',
@@ -403,6 +416,7 @@ function resetForm() {
   form.enabled = true
   form.volume = 1
   form.durationSeconds = null
+  form.loop = false
 }
 
 function openCreate() {
@@ -420,6 +434,7 @@ function openEdit(task: BellTask) {
   form.enabled = task.enabled
   form.volume = normalizeVolume(task.volume)
   form.durationSeconds = task.durationSeconds ?? null
+  form.loop = Boolean(task.loop) && normalizePlayDuration(task.durationSeconds) !== undefined
   showModal.value = true
 }
 
@@ -597,20 +612,32 @@ function handleClearAll() {
         </n-form-item>
 
         <n-form-item label="播放时长（秒）">
-          <n-input-number
-            v-model:value="form.durationSeconds"
-            :min="0"
-            :max="86400"
-            :step="1"
-            placeholder="0 或留空（播完所有铃声）"
-            clearable
-            style="width: 240px"
-          />
-          <template #feedback>
+          <n-flex vertical :size="8" style="width: 100%">
+            <n-flex align="center" :size="16">
+              <n-input-number
+                v-model:value="form.durationSeconds"
+                :min="0"
+                :max="86400"
+                :step="1"
+                placeholder="0 或留空（播完所有铃声）"
+                clearable
+                style="width: 240px"
+              />
+              <n-tooltip :disabled="loopAvailable" trigger="hover">
+                <template #trigger>
+                  <n-flex align="center" :size="8">
+                    <n-switch v-model:value="form.loop" :disabled="!loopAvailable" />
+                    <n-text :depth="loopAvailable ? 1 : 3">循环播放</n-text>
+                  </n-flex>
+                </template>
+                需先将播放时长设为大于 0 的秒数，循环播放到时长结束，避免无限循环
+              </n-tooltip>
+            </n-flex>
             <n-text depth="3" style="font-size: 12px">
-              多铃声按顺序累计计时，例如设为 10 秒则播到第 10 秒结束；设为 0 或留空表示播完所有铃声
+              多铃声按顺序累计计时，例如设为 10 秒则播到第 10 秒结束；设为 0 或留空表示播完所有铃声。
+              循环播放需配合大于 0 的播放时长：开启后铃声会重复播放直至达到播放时长；未开启时播放时长与铃声哪个先到即停止。
             </n-text>
-          </template>
+          </n-flex>
         </n-form-item>
 
         <n-form-item label="响铃音量">
