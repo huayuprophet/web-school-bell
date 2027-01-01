@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, readonly, ref } from 'vue'
+import { normalizePlayDuration } from '@/utils/config'
 
 export type AudioPermissionStatus = 'unsupported' | 'locked' | 'unlocked'
 export type PlaybackState = 'idle' | 'playing' | 'paused'
@@ -9,6 +10,8 @@ export interface PlaybackTask {
   name: string
   bell: string
   bells: string[]
+  /** 累计播放时长（秒）；缺省表示播完所有铃声 */
+  durationSeconds?: number
   startedAt: string
 }
 
@@ -39,6 +42,10 @@ export const useAudioStore = defineStore('audio', () => {
   let pendingQueue: File[] = []
   let queueIndex = 0
   let queueStarted = false
+  /** 累计播放时长（秒）；null 表示不限时长，播完所有铃声为止 */
+  let playbackDuration: number | null = null
+  let durationStartTime = 0
+  let durationClockStarted = false
 
   const displayTask = computed(() => currentTask.value ?? lastTask.value)
   const isPlaying = computed(() => playbackState.value === 'playing')
@@ -50,6 +57,55 @@ export const useAudioStore = defineStore('audio', () => {
     pendingQueue = []
     queueIndex = 0
     queueStarted = false
+    playbackDuration = null
+    durationClockStarted = false
+  }
+
+  function setDurationLimit(durationSeconds?: number) {
+    playbackDuration = normalizePlayDuration(durationSeconds) ?? null
+    durationClockStarted = false
+  }
+
+  /** 以 AudioContext.currentTime 计时；暂停时 currentTime 停止推进，因此暂停时间不计入时长。 */
+  function beginDurationClock(context: AudioContext, durationSeconds?: number) {
+    setDurationLimit(durationSeconds)
+    if (playbackDuration !== null) {
+      durationStartTime = context.currentTime
+      durationClockStarted = true
+    }
+  }
+
+  function ensureDurationClock(context: AudioContext) {
+    if (playbackDuration !== null && !durationClockStarted) {
+      durationStartTime = context.currentTime
+      durationClockStarted = true
+    }
+  }
+
+  function remainingDuration(context: AudioContext): number | null {
+    if (playbackDuration === null) return null
+    if (!durationClockStarted) return playbackDuration
+    return Math.max(0, playbackDuration - (context.currentTime - durationStartTime))
+  }
+
+  function reachedDuration(context: AudioContext): boolean {
+    const remaining = remainingDuration(context)
+    return remaining !== null && remaining <= 0.01
+  }
+
+  function limitSourceDuration(
+    context: AudioContext,
+    source: AudioScheduledSourceNode,
+    naturalDuration?: number,
+  ) {
+    const remaining = remainingDuration(context)
+    if (remaining === null) return
+    const limit = naturalDuration === undefined ? remaining : Math.min(naturalDuration, remaining)
+    try {
+      source.stop(context.currentTime + Math.max(0, limit))
+    } catch {
+      // 已停止
+    }
   }
 
   function getOutputGain(context: AudioContext): GainNode {
@@ -191,7 +247,7 @@ export const useAudioStore = defineStore('audio', () => {
     source.start()
   }
 
-  async function playAudioFile(file: File): Promise<boolean> {
+  async function playAudioFile(file: File, durationSeconds?: number): Promise<boolean> {
     if (!(await unlock())) {
       return false
     }
@@ -209,7 +265,9 @@ export const useAudioStore = defineStore('audio', () => {
       finishPlayback()
       playbackToken += 1
       currentBellIndex.value = 0
+      beginDurationClock(context, durationSeconds)
       startSource(source)
+      limitSourceDuration(context, source, buffer.duration)
       return true
     } catch {
       return false
@@ -217,27 +275,34 @@ export const useAudioStore = defineStore('audio', () => {
   }
 
   function playDefaultTone(context: AudioContext, onEnded?: () => void) {
+    const remaining = remainingDuration(context)
+    if (remaining !== null && remaining <= 0.005) {
+      finishPlayback()
+      return
+    }
     const now = context.currentTime
+    const scale = remaining === null ? 1 : Math.min(1, remaining / 1.5)
+    const toneDuration = 1.5 * scale
     const oscillator = context.createOscillator()
     const gain = context.createGain()
 
     oscillator.type = 'sine'
     oscillator.frequency.setValueAtTime(1046.5, now)
-    oscillator.frequency.exponentialRampToValueAtTime(783.99, now + 1.2)
+    oscillator.frequency.exponentialRampToValueAtTime(783.99, now + 1.2 * scale)
     gain.gain.setValueAtTime(0.0001, now)
-    gain.gain.exponentialRampToValueAtTime(0.25, now + 0.02)
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.4)
+    gain.gain.exponentialRampToValueAtTime(0.25, now + 0.02 * scale)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.4 * scale)
 
     oscillator.connect(gain)
     gain.connect(getOutputGain(context))
     startSource(oscillator, onEnded)
-    oscillator.stop(now + 1.5)
+    oscillator.stop(now + toneDuration)
   }
 
-  async function playBell(audioFile?: File, volume = 1): Promise<boolean> {
+  async function playBell(audioFile?: File, volume = 1, durationSeconds?: number): Promise<boolean> {
     setVolume(volume)
     if (audioFile) {
-      return playAudioFile(audioFile)
+      return playAudioFile(audioFile, durationSeconds)
     }
     if (!(await unlock())) {
       return false
@@ -251,6 +316,7 @@ export const useAudioStore = defineStore('audio', () => {
     finishPlayback()
     playbackToken += 1
     currentBellIndex.value = 0
+    beginDurationClock(context, durationSeconds)
     playDefaultTone(context)
     return true
   }
@@ -270,6 +336,7 @@ export const useAudioStore = defineStore('audio', () => {
         } else if (pendingQueue.length === 0) {
           // 任务未配置铃声时播放默认提示音，属于一次成功的播放。
           currentBellIndex.value = 0
+          ensureDurationClock(context)
           playDefaultTone(context, () => {
             if (token === playbackToken) finishPlayback()
           })
@@ -278,6 +345,13 @@ export const useAudioStore = defineStore('audio', () => {
           // 队列中的铃声全部解码失败，按失败处理。
           resolve(false)
         }
+        return
+      }
+      if (reachedDuration(context)) {
+        // 达到设定的累计播放时长，停止后续铃声，保留当前铃声进度。
+        currentBellIndex.value = Math.max(0, queueIndex - 1)
+        finishPlayback()
+        resolve(true)
         return
       }
       const file = pendingQueue[queueIndex]
@@ -294,16 +368,28 @@ export const useAudioStore = defineStore('audio', () => {
             resolve(false)
             return
           }
+          if (reachedDuration(context)) {
+            currentBellIndex.value = Math.max(0, queueIndex - 2)
+            finishPlayback()
+            resolve(true)
+            return
+          }
           const source = context.createBufferSource()
           source.buffer = buffer
           source.connect(getOutputGain(context))
           currentBellIndex.value = queueIndex - 1
           queueStarted = true
+          ensureDurationClock(context)
           startSource(source, () => {
-            if (token === playbackToken) {
+            if (token !== playbackToken) return
+            if (reachedDuration(context)) {
+              currentBellIndex.value = Math.max(0, queueIndex - 1)
+              finishPlayback()
+            } else {
               void playQueueItem(context, token)
             }
           })
+          limitSourceDuration(context, source, buffer.duration)
           resolve(true)
         })
         .catch(() => {
@@ -317,6 +403,7 @@ export const useAudioStore = defineStore('audio', () => {
     audioFiles: File[] = [],
     volume = 1,
     task?: Omit<PlaybackTask, 'startedAt'>,
+    durationSeconds?: number,
   ): Promise<boolean> {
     if (!(await unlock())) {
       return false
@@ -330,6 +417,7 @@ export const useAudioStore = defineStore('audio', () => {
     pendingQueue = [...audioFiles]
     queueIndex = 0
     queueStarted = false
+    setDurationLimit(durationSeconds ?? task?.durationSeconds)
     currentBellIndex.value = 0
     if (task) {
       const entry: PlaybackTask = { ...task, startedAt: new Date().toISOString() }
@@ -349,7 +437,7 @@ export const useAudioStore = defineStore('audio', () => {
     audioFiles: File[] = [],
     volume = 1,
   ): Promise<boolean> {
-    return playSequence(audioFiles, volume, task)
+    return playSequence(audioFiles, volume, task, task.durationSeconds)
   }
 
   async function pause(): Promise<boolean> {
