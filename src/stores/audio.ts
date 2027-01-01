@@ -8,6 +8,7 @@ export interface PlaybackTask {
   id: string
   name: string
   bell: string
+  bells: string[]
   startedAt: string
 }
 
@@ -27,12 +28,17 @@ export const useAudioStore = defineStore('audio', () => {
   const playbackState = ref<PlaybackState>('idle')
   const currentTask = ref<PlaybackTask | null>(null)
   const lastTask = ref<PlaybackTask | null>(null)
+  const currentBellIndex = ref(0)
 
   let audioContext: AudioContext | null = null
   let pendingUnlock: Promise<boolean> | null = null
   let statusTimer: ReturnType<typeof setInterval> | null = null
   let activeSource: AudioScheduledSourceNode | null = null
   let outputGain: GainNode | null = null
+  let playbackToken = 0
+  let pendingQueue: File[] = []
+  let queueIndex = 0
+  let queueStarted = false
 
   const displayTask = computed(() => currentTask.value ?? lastTask.value)
   const isPlaying = computed(() => playbackState.value === 'playing')
@@ -41,6 +47,9 @@ export const useAudioStore = defineStore('audio', () => {
   function finishPlayback() {
     playbackState.value = 'idle'
     currentTask.value = null
+    currentBellIndex.value = 0
+    pendingQueue = []
+    queueIndex = 0
   }
 
   function getOutputGain(context: AudioContext): GainNode {
@@ -135,7 +144,7 @@ export const useAudioStore = defineStore('audio', () => {
     return pendingUnlock
   }
 
-  function stopCurrent() {
+  function stopActiveSource() {
     if (activeSource) {
       activeSource.onended = null
       try {
@@ -146,16 +155,25 @@ export const useAudioStore = defineStore('audio', () => {
       activeSource.disconnect()
       activeSource = null
     }
+  }
+
+  function stopCurrent() {
+    playbackToken += 1
+    stopActiveSource()
     finishPlayback()
   }
 
-  function startSource(source: AudioScheduledSourceNode) {
-    stopCurrent()
+  function startSource(source: AudioScheduledSourceNode, onEnded?: () => void) {
+    stopActiveSource()
     activeSource = source
     source.onended = () => {
       if (activeSource === source) {
         activeSource = null
-        finishPlayback()
+        if (onEnded) {
+          onEnded()
+        } else {
+          finishPlayback()
+        }
       }
     }
     source.start()
@@ -176,11 +194,31 @@ export const useAudioStore = defineStore('audio', () => {
       const source = context.createBufferSource()
       source.buffer = buffer
       source.connect(getOutputGain(context))
+      finishPlayback()
+      playbackToken += 1
       startSource(source)
       return true
     } catch {
       return false
     }
+  }
+
+  function playDefaultTone(context: AudioContext, onEnded?: () => void) {
+    const now = context.currentTime
+    const oscillator = context.createOscillator()
+    const gain = context.createGain()
+
+    oscillator.type = 'sine'
+    oscillator.frequency.setValueAtTime(1046.5, now)
+    oscillator.frequency.exponentialRampToValueAtTime(783.99, now + 1.2)
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.exponentialRampToValueAtTime(0.25, now + 0.02)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.4)
+
+    oscillator.connect(gain)
+    gain.connect(getOutputGain(context))
+    startSource(oscillator, onEnded)
+    oscillator.stop(now + 1.5)
   }
 
   async function playBell(audioFile?: File, volume = 1): Promise<boolean> {
@@ -197,36 +235,100 @@ export const useAudioStore = defineStore('audio', () => {
       return false
     }
 
-    const now = context.currentTime
-    const oscillator = context.createOscillator()
-    const gain = context.createGain()
-
-    oscillator.type = 'sine'
-    oscillator.frequency.setValueAtTime(1046.5, now)
-    oscillator.frequency.exponentialRampToValueAtTime(783.99, now + 1.2)
-    gain.gain.setValueAtTime(0.0001, now)
-    gain.gain.exponentialRampToValueAtTime(0.25, now + 0.02)
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.4)
-
-    oscillator.connect(gain)
-    gain.connect(getOutputGain(context))
-    startSource(oscillator)
-    oscillator.stop(now + 1.5)
+    finishPlayback()
+    playbackToken += 1
+    playDefaultTone(context)
     return true
+  }
+
+  function playQueueItem(context: AudioContext, token: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (token !== playbackToken) {
+        resolve(false)
+        return
+      }
+      if (queueIndex >= pendingQueue.length) {
+        if (queueStarted) {
+          finishPlayback()
+        } else {
+          currentBellIndex.value = 0
+          playDefaultTone(context, () => {
+            if (token === playbackToken) finishPlayback()
+          })
+        }
+        resolve(queueStarted)
+        return
+      }
+      const file = pendingQueue[queueIndex]
+      queueIndex += 1
+      if (!file) {
+        resolve(playQueueItem(context, token))
+        return
+      }
+      file
+        .arrayBuffer()
+        .then((data) => context.decodeAudioData(data))
+        .then((buffer) => {
+          if (token !== playbackToken) {
+            resolve(false)
+            return
+          }
+          const source = context.createBufferSource()
+          source.buffer = buffer
+          source.connect(getOutputGain(context))
+          currentBellIndex.value = queueIndex - 1
+          queueStarted = true
+          startSource(source, () => {
+            if (token === playbackToken) {
+              void playQueueItem(context, token)
+            }
+          })
+          resolve(true)
+        })
+        .catch(() => {
+          // 跳过无法解码的铃声，继续播放队列中的下一个
+          resolve(playQueueItem(context, token))
+        })
+    })
+  }
+
+  async function playSequence(
+    audioFiles: File[] = [],
+    volume = 1,
+    task?: Omit<PlaybackTask, 'startedAt'>,
+  ): Promise<boolean> {
+    if (!(await unlock())) {
+      return false
+    }
+    const context = getAudioContext()
+    if (!context) {
+      return false
+    }
+    setVolume(volume)
+    const token = ++playbackToken
+    pendingQueue = [...audioFiles]
+    queueIndex = 0
+    queueStarted = false
+    currentBellIndex.value = 0
+    if (task) {
+      const entry: PlaybackTask = { ...task, startedAt: new Date().toISOString() }
+      currentTask.value = entry
+      lastTask.value = entry
+    }
+    playbackState.value = 'playing'
+    const started = await playQueueItem(context, token)
+    if (!started && token === playbackToken) {
+      finishPlayback()
+    }
+    return started
   }
 
   async function playTask(
     task: Omit<PlaybackTask, 'startedAt'>,
-    audioFile?: File,
+    audioFiles: File[] = [],
     volume = 1,
   ): Promise<boolean> {
-    const ok = await playBell(audioFile, volume)
-    if (!ok) return false
-    const entry: PlaybackTask = { ...task, startedAt: new Date().toISOString() }
-    currentTask.value = entry
-    lastTask.value = entry
-    playbackState.value = 'playing'
-    return true
+    return playSequence(audioFiles, volume, task)
   }
 
   async function pause(): Promise<boolean> {
@@ -278,12 +380,14 @@ export const useAudioStore = defineStore('audio', () => {
     playbackState,
     currentTask,
     lastTask,
+    currentBellIndex,
     displayTask,
     isPlaying,
     isPaused,
     unlock,
     playBell,
     playAudioFile,
+    playSequence,
     playTask,
     pause,
     resume,
